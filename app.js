@@ -17,7 +17,7 @@ const DEF = {
   favs: [{ name: 'Boots 피카딜리', addr: 'Piccadilly Circus, London', lat: 51.5102, lon: -0.1347 }],
   recent: [], stars: ['1', 'N1'], mode: 'fast', units: 'auto', from: { type: 'here' }, to: null,
   via: [], friend: null, notes: {}, loves: {}, alerts: true, trips: [], theme: 'auto', gkey: '',
-  tour: { stops: [], end: 'free' }, font: 'pen',
+  tour: { stops: [], end: 'free' }, font: 'pen', fsize: 1,
 };
 let S;
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { S = { ...DEF }; }
@@ -140,7 +140,7 @@ function applyFont() {
   const f = FONTS.find(x => x[0] === S.font) || FONTS[0], el = document.documentElement, link = $('#fontLink');
   if (f[2]) { const href = `https://fonts.googleapis.com/css2?family=${f[2].replace(/ /g, '+')}${f[0] === 'gaegu' || f[0] === 'gothic' ? ':wght@400;700' : ''}&display=swap`; if (link && link.href !== href) link.href = href; }
   el.style.setProperty('--font', f[2] ? `"${f[2]}"` : '-apple-system');
-  el.style.setProperty('--fsa', f[3] || 'none');
+  el.style.setProperty('--fsa', ((f[3] || .52) * (S.fsize || 1)).toFixed(3));
 }
 function applyTheme() {
   const t = themeNow(), el = document.documentElement;
@@ -713,20 +713,71 @@ function fromPhoton(f) {
   return { name, addr, lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
 }
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
-async function runSearch(q) {
-  const id = ++qId, box = $('#results');
-  if (!q.trim()) { box.innerHTML = savedList(); return; }
+// 한국어로 찾으면 해외 장소가 잘 안 나온다 (지도 데이터 이름이 영어·현지어). 자주 쓰는 말을 영어로 바꿔 한 번 더 찾는다
+const KO_EN = [['킹스크로스', 'kings cross'], ['킹스 크로스', 'kings cross'], ['노팅힐', 'notting hill'], ['빅벤', 'big ben'], ['해리포터', 'harry potter'], ['대영박물관', 'british museum'], ['자연사박물관', 'natural history museum'], ['자연사 박물관', 'natural history museum'], ['과학박물관', 'science museum'], ['내셔널갤러리', 'national gallery'], ['런던아이', 'london eye'], ['런던 아이', 'london eye'], ['타워브리지', 'tower bridge'], ['타워 브리지', 'tower bridge'], ['런던탑', 'tower of london'], ['버킹엄', 'buckingham'], ['웨스트민스터', 'westminster'], ['세인트폴', 'st pauls'], ['피카딜리', 'piccadilly'], ['코벤트', 'covent'], ['옥스퍼드', 'oxford'], ['옥스포드', 'oxford'], ['리젠트', 'regent'], ['리전트', 'regent'], ['하이드', 'hyde'], ['캠든', 'camden'], ['소호', 'soho'], ['그리니치', 'greenwich'], ['버로우', 'borough'], ['버러', 'borough'], ['버몬지', 'bermondsey'], ['쇼디치', 'shoreditch'], ['워털루', 'waterloo'], ['빅토리아', 'victoria'], ['패딩턴', 'paddington'], ['유스턴', 'euston'], ['리버풀', 'liverpool'], ['카나리워프', 'canary wharf'], ['카나리 워프', 'canary wharf'], ['히드로', 'heathrow'], ['개트윅', 'gatwick'], ['스탠스테드', 'stansted'], ['브릭레인', 'brick lane'], ['첼시', 'chelsea'], ['켄싱턴', 'kensington'], ['나이츠브리지', 'knightsbridge'], ['해롯', 'harrods'], ['셀프리지', 'selfridges'], ['테이트', 'tate'], ['모던', 'modern'], ['스타벅스', 'starbucks'], ['맥도날드', 'mcdonalds'], ['버거킹', 'burger king'], ['테스코', 'tesco'], ['세인즈버리', 'sainsburys'], ['웨이트로즈', 'waitrose'], ['부츠', 'boots'], ['프렛', 'pret'], ['코스타', 'costa'], ['난도스', 'nandos'], ['프리마크', 'primark'], ['에펠탑', 'eiffel tower'], ['루브르', 'louvre'], ['개선문', 'arc de triomphe'], ['몽마르트', 'montmartre'], ['오르세', 'orsay'], ['샹젤리제', 'champs elysees'], ['그랑플라스', 'grand place'], ['오줌싸개', 'manneken pis'], ['파리', 'paris'], ['브뤼셀', 'brussels'], ['런던', 'london'], ['맨체스터', 'manchester'], ['에든버러', 'edinburgh'], ['박물관', 'museum'], ['미술관', 'gallery'], ['갤러리', 'gallery'], ['마켓', 'market'], ['시장', 'market'], ['공원', 'park'], ['가든', 'garden'], ['정원', 'garden'], ['광장', 'square'], ['스퀘어', 'square'], ['다리', 'bridge'], ['브리지', 'bridge'], ['궁전', 'palace'], ['성당', 'cathedral'], ['교회', 'church'], ['대학교', 'university'], ['대학', 'university'], ['병원', 'hospital'], ['도서관', 'library'], ['호텔', 'hotel'], ['공항', 'airport'], ['기차역', 'station'], ['역', 'station'], ['타워', 'tower'], ['극장', 'theatre'], ['서커스', 'circus'], ['거리', 'street'], ['스트리트', 'street'], ['카페', 'cafe'], ['식당', 'restaurant'], ['레스토랑', 'restaurant'], ['슈퍼', 'supermarket'], ['약국', 'pharmacy'], ['우체국', 'post office'], ['화장실', 'toilets']];
+const koToEn = q => { let t = q; for (const [k, e] of KO_EN) t = t.split(k).join(' ' + e + ' '); t = t.replace(/\s+/g, ' ').trim(); return /[가-힣]/.test(t) ? '' : t; };
+// 검색창 안내: 'near'로 근처 찾기
+const photon = (q, bias) => fetch(`${PHOTON}api/?q=${encodeURIComponent(q)}&limit=10&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}`).then(r => r.json()).then(j => (j.features || []).map(fromPhoton)).catch(() => null);
+// Nominatim: 한국어 이름(name:ko)이 붙은 곳도 찾는다. 하루 사용 규칙(초당 1번)을 지키려고 필요할 때만 묻는다
+const nomi = (q, bias, d = .6, bounded = 0) => { return fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&limit=${bounded ? 20 : 8}&bounded=${bounded}&accept-language=ko,en&viewbox=${(bias.lon - d).toFixed(3)},${(bias.lat + d).toFixed(3)},${(bias.lon + d).toFixed(3)},${(bias.lat - d).toFixed(3)}`).then(r => r.ok ? r.json() : null)
+  .then(a => a && a.map(e => ({ name: e.name || (e.display_name || '').split(',')[0], addr: (e.display_name || '').split(', ').slice(1, 4).join(', '), lat: +(+e.lat).toFixed(5), lon: +(+e.lon).toFixed(5) }))).catch(() => null); };
+// '카페 near Soho', 'restaurant in Camden', '소호 근처 카페', '버로우 주변 맛집' → 그곳 근처 추천
+const KIND = [[/카페|커피|디저트|cafe|coffee|dessert/i, 'cafe', '카페'], [/식당|레스토랑|맛집|음식|밥집|먹을|브런치|restaurant|food|eat|dinner|lunch|brunch/i, 'restaurant', '식당']];
+function parseNear(q) {
+  let m = q.match(/^(.+?)\s+(?:near|around|in|nearby)\s+(.+)$/i), what, where;
+  if (m) [, what, where] = m;
+  else if ((m = q.match(/^(.+?)\s*(?:근처|주변|부근|인근)(?:에서|에|의)?\s+(.+)$/))) [, where, what] = m;
+  else if ((m = q.match(/^(.+?)\s+(?:근처|주변|부근|인근)$/)) && KIND.some(([r]) => r.test(m[1]))) return null;
+  if (!what || !where) return null;
+  const k = KIND.find(([r]) => r.test(what));
+  return { what: what.trim(), where: where.trim(), kind: k?.[1] || null, label: k?.[2] || what.trim() };
+}
+async function nearSearch(nr, bias, id, go) {
+  const box = $('#results');
+  const wq = /[가-힣]/.test(nr.where) && !inKorea(bias) ? koToEn(nr.where) || nr.where : nr.where;
+  let places = (await photon(wq, bias)) || [];
+  if (id !== qId) return;
+  // 이름이 맞는 첫 결과 중 80 km 안의 것 (서버가 이미 가까운 순으로 준다)
+  const c = places.find(p => hav([bias.lat, bias.lon], [p.lat, p.lon]) < 80000) || places[0];
+  if (!c) { box.innerHTML = `<div class="loading">“${esc(nr.where)}”이(가) 어디인지 찾지 못했어요. 동네·역 이름이나 우편번호로 써 보세요</div>`; return; }
+  const at = { name: c.name, addr: c.addr, lat: c.lat, lon: c.lon };
+  if (nr.kind) {
+    if (go) { $('#search').hidden = true; food.kind = nr.kind; openFood(at); return; }
+    box.innerHTML = `<div class="group">${esc(c.name)} 근처 추천</div><div class="place"><button class="place" style="padding:0;min-height:0;flex:1" data-nearfood="${esc(JSON.stringify({ c: at, kind: nr.kind }))}"><span class="pi">${ICON[nr.kind === 'cafe' ? 'cafe' : 'food']}</span><span class="pt"><b>${esc(c.name)} 근처 ${nr.label} 추천 보기</b><span>${esc(c.addr || '')} · 가까운 곳, 새로 생긴 곳, 평점 좋은 곳</span></span></button></div>
+      <div class="note" style="padding:12px 16px">다른 “${esc(nr.where)}”이면 동네·역 이름을 더 자세히 써 보세요.</div>`;
+    return;
+  }
+  // 카페·식당이 아닌 것(펍, 약국, 서점…): 그곳 2 km 안에서 찾는다
+  const wh = /[가-힣]/.test(nr.what) ? koToEn(nr.what) || nr.what : nr.what;
+  await new Promise(r => setTimeout(r, 300)); if (id !== qId) return;
+  const got = ((await nomi(wh, at, .02, 1)) || []).sort((a, b) => hav([at.lat, at.lon], [a.lat, a.lon]) - hav([at.lat, at.lon], [b.lat, b.lon]));
+  if (id !== qId) return;
+  box.innerHTML = got.length ? `<div class="group">${esc(c.name)} 근처 ${esc(nr.what)}</div>` + got.slice(0, 15).map(p => placeRow({ ...p, addr: dist(hav([at.lat, at.lon], [p.lat, p.lon])) + ' · ' + (p.addr || '') }, 'pin')).join('')
+    : `<div class="loading">${esc(c.name)} 근처에서 “${esc(nr.what)}”을(를) 찾지 못했어요. 영어로 써 보세요 (예: pub near Soho)</div>`;
+}
+async function runSearch(q, go) {
+  const id = ++qId, box = $('#results'); q = q.trim();
+  if (!q) { box.innerHTML = savedList(); return; }
   box.innerHTML = '<div class="loading">찾는 중…</div>';
   const bias = here || origin() || { lat: map.getCenter().lat, lon: map.getCenter().lng };
-  const jobs = [fetch(`${PHOTON}api/?q=${encodeURIComponent(q)}&limit=10&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}`).then(r => r.json()).then(j => (j.features || []).map(fromPhoton)).catch(() => null)];
-  if (POSTCODE.test(q.trim())) jobs.unshift(fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(q.trim())}`).then(r => r.json()).then(j => j.result ? [{ name: j.result.postcode, addr: [j.result.admin_ward, j.result.admin_district, j.result.country].filter(Boolean).join(', '), lat: j.result.latitude, lon: j.result.longitude }] : []).catch(() => []));
-  const res = await Promise.all(jobs);
+  const nr = parseNear(q); if (nr) return nearSearch(nr, bias, id, go);
+  const ko = /[가-힣]/.test(q), en = ko && !inKorea(bias) ? koToEn(q) : '';
+  const jobs = [photon(q, bias)];
+  if (en) jobs.push(photon(en, bias));
+  if (POSTCODE.test(q)) jobs.unshift(fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(q)}`).then(r => r.json()).then(j => j.result ? [{ name: j.result.postcode, addr: [j.result.admin_ward, j.result.admin_district, j.result.country].filter(Boolean).join(', '), lat: j.result.latitude, lon: j.result.longitude }] : []).catch(() => []));
+  let res = await Promise.all(jobs);
   if (id !== qId) return;
-  if (res.every(x => x === null)) { box.innerHTML = '<div class="loading">검색 서버에 연결하지 못했어요</div>'; return; }
-  // 같은 이름이 1.5 km 안에 또 나오면 한 번만 보여준다
+  // 가까운 결과가 적으면(특히 한국어로 찾을 때) Nominatim에도 묻는다
+  const near = p => hav([bias.lat, bias.lon], [p.lat, p.lon]) < 80000;
+  if (res.flat().filter(p => p && near(p)).length < 3) { await new Promise(r => setTimeout(r, 400)); if (id !== qId) return; res.push(await nomi(q, bias)); if (id !== qId) return; }
+  if (res.every(x => x === null)) { box.innerHTML = '<div class="loading">검색 서버에 연결하지 못했어요. 잠시 뒤 다시 찾아 보세요</div>'; return; }
+  // 같은 이름이 1.5 km 안에 또 나오면 한 번만, 가까운 곳(80 km 안)을 먼저
   const list = [];
-  for (const p of res.flat().filter(Boolean)) if (!list.some(q => q.name.toLowerCase() === p.name.toLowerCase() && hav([q.lat, q.lon], [p.lat, p.lon]) < 1500)) list.push(p);
-  box.innerHTML = list.length ? `<div class="group">검색 결과</div>` + list.map(p => placeRow(p, 'pin')).join('') : '<div class="loading">찾은 곳이 없어요. 우편번호나 다른 이름으로 찾아 보세요</div>';
+  for (const p of res.flat().filter(Boolean)) if (!list.some(x => x.name.toLowerCase() === p.name.toLowerCase() && hav([x.lat, x.lon], [p.lat, p.lon]) < 1500)) list.push(p);
+  const L2 = [...list.filter(near), ...list.filter(p => !near(p))].slice(0, 14);
+  const hint = ko && !inKorea(bias) ? `<div class="note" style="padding:12px 16px">${L2.length ? '원하는 곳이 없으면' : '한국어 이름은 해외 지도에 없는 경우가 많아요.'} 영어 이름(예: Borough Market)이나 우편번호로 찾아 보세요.</div>` : '';
+  box.innerHTML = (L2.length ? `<div class="group">검색 결과</div>` + L2.map(p => placeRow(p, 'pin')).join('') : '<div class="loading">찾은 곳이 없어요. 우편번호나 다른 이름으로 찾아 보세요</div>') + hint
+    + `<div class="note" style="padding:4px 16px 16px"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}" target="_blank" rel="noopener">Google 지도에서 “${esc(q)}” 찾아보기</a></div>`;
 }
 const isFav = p => S.favs.some(f => Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f.lon - p.lon) < 1e-4);
 const enc = p => esc(JSON.stringify(p));
@@ -744,15 +795,17 @@ function savedList() {
     h += S.favs.map(f => placeRow(f, 'star')).join('');
     if (S.recent.length) h += `<div class="group">최근</div>` + S.recent.map(f => placeRow(f, 'clock')).join('');
   }
-  return h + `<div class="note" style="padding:16px">우편번호(예: SE1 9SG), 상호(예: Tate Modern), 건물 이름으로 찾을 수 있어요. 지도를 길게 눌러 목적지를 고를 수도 있어요.</div>`;
+  return h + `<div class="note" style="padding:16px">우편번호(예: SE1 9SG), 상호(예: Tate Modern), 건물 이름으로 찾을 수 있어요. “카페 near Soho”, “버로우 근처 맛집”처럼 쓰면 그곳 근처 추천을 보여 드려요. 지도를 길게 눌러 목적지를 고를 수도 있어요.</div>`;
 }
 function openSearch(forWhat) {
   searchFor = forWhat; $('#search').hidden = false; const q = $('#q'); q.value = '';
   q.placeholder = forWhat === 'tour' ? '들를 곳 · 우편번호, 상호, 건물' : forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'love' ? '하트·리뷰할 곳 · 카페, 식당 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
   $('#results').innerHTML = savedList(); setTimeout(() => q.focus(), 50);
 }
-$('#q').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => runSearch(e.target.value), 300); });
-$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(qTimer); runSearch(e.target.value); e.target.blur(); } });
+$('#q').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => runSearch(e.target.value), 350); });
+$('#q').addEventListener('compositionend', e => { clearTimeout(qTimer); qTimer = setTimeout(() => runSearch(e.target.value), 350); });
+$('#q').closest('form')?.addEventListener('submit', e => { e.preventDefault(); clearTimeout(qTimer); runSearch($('#q').value, true); $('#q').blur(); });
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { clearTimeout(qTimer); runSearch(e.target.value, true); e.target.blur(); } });
 function pick(p) {
   $('#search').hidden = true;
   if (searchFor === 'home' || searchFor === 'work') { S[searchFor] = { ...p, name: searchFor === 'home' ? '집' : '회사', addr: p.addr || p.name }; save(); renderSettings(); $('#settings').hidden = false; toast((searchFor === 'home' ? '집' : '회사') + ' 위치를 저장했어요'); return; }
@@ -1094,7 +1147,8 @@ function renderSettings() {
   const pl = (k, ic, label) => { const p = S[k]; return `<div class="set-row"><span class="pi" style="width:36px;height:36px;border-radius:50%;background:var(--well);display:grid;place-items:center">${ICON[ic]}</span><div class="grow"><b>${label}</b><span>${p ? esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4))) : '설정 안 함'}</span></div>
     <button class="btn" data-setplace="${k}">검색</button><button class="btn" data-sethere="${k}">현재 위치</button>${p && k === 'work' ? `<button class="icon-btn" data-clear="${k}" aria-label="${label} 지우기">${ICON.x}</button>` : ''}</div>`; };
   $('#setBody').innerHTML = `
-  ${loadAllFonts()}<div class="set-sec"><h3>글씨체</h3><div class="fonts">${FONTS.map(([k, n, fam, fsa]) => `<button class="fontpick" data-fontpick="${k}" aria-pressed="${(S.font || 'pen') === k}" style="font-family:${fam ? `'${fam}',` : ''}-apple-system,sans-serif;font-size-adjust:${fsa || 'none'}">${n}<small>가나다 Abc 123</small></button>`).join('')}</div></div>
+  ${loadAllFonts()}<div class="set-sec"><h3>글씨 크기</h3><div class="seg">${[[.88, '작게'], [1, '보통'], [1.15, '크게'], [1.3, '아주 크게']].map(([v, n]) => `<button data-fsize="${v}" aria-pressed="${(S.fsize || 1) === v}">${n}</button>`).join('')}</div></div>
+  <div class="set-sec"><h3>글씨체</h3><div class="fonts">${FONTS.map(([k, n, fam, fsa]) => `<button class="fontpick" data-fontpick="${k}" aria-pressed="${(S.font || 'pen') === k}" style="font-family:${fam ? `'${fam}',` : ''}-apple-system,sans-serif;font-size-adjust:${fsa || 'none'}">${n}<small>가나다 Abc 123</small></button>`).join('')}</div></div>
   <div class="set-sec"><h3>테마</h3><div class="themes">${THEMES.map(([k, n, bg, ac]) => `<button class="theme" data-themepick="${k}" aria-pressed="${(S.theme || 'auto') === k}"><span class="sw" style="background:${k === 'auto' ? 'linear-gradient(135deg,#F6F7FB 50%,#14161C 50%)' : bg}"><i style="background:${ac || '#8AB0FF'}"></i></span>${n}</button>`).join('')}</div></div>
   <div class="set-sec"><h3>집과 회사</h3>${pl('home', 'home', '집')}${pl('work', 'work', '회사')}</div>
   <div class="set-sec"><h3>내 노선 · 좋아하는 버스와 노선</h3>
@@ -1143,12 +1197,14 @@ document.addEventListener('click', e => {
   if (d.unfav) { S.favs.splice(+d.unfav, 1); save(); renderSettings(); return; }
   if (d.units) { S.units = d.units; save(); renderSettings(); render(); return; }
   if (d.setplace) { $('#settings').hidden = true; $('#tool').hidden = true; meetBack = tourBack = false; if (d.setplace === 'from-meet') { meetBack = true; openSearch('from'); } else if (d.setplace === 'from-tour') { tourBack = true; openSearch('from'); } else openSearch(d.setplace); return; }
+  if (d.nearfood) { const x = JSON.parse(d.nearfood); $('#search').hidden = true; food.kind = x.kind; openFood(x.c); return; }
   if (d.addtour) { addTour(JSON.parse(d.addtour)); return; }
   if (d.untour) { S.tour.stops.splice(+d.untour, 1); tourChanged(); return; }
   if (d.tstay) { const v = S.tour.stops[+d.tstay], steps = [0, 15, 30, 60, 90, 120]; v.stay = steps[(steps.indexOf(v.stay || 0) + 1) % steps.length]; save(); if (tourRes?.order) { tourRes.stays = S.tour.stops.reduce((s, x) => s + (x.stay || 0), 0); tourRes.P = [tourRes.P[0], ...S.tour.stops]; tourRes.sig = tourSig(); } openTour(); return; }
   if (d.tend) { S.tour.end = d.tend; tourChanged(); return; }
   if (d.wtype) { document.querySelectorAll('[data-wtype]').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#wLabel').textContent = d.wtype === 'arrive' ? '이때까지 도착하고 싶어요' : d.wtype === 'now' ? '지금 바로 출발해요' : '이때 출발해요'; $('#whenIn').disabled = d.wtype === 'now'; return; }
   if (d.wquick) { const q = d.wquick, x = new Date(); let t; if (q.startsWith('tom')) { x.setDate(x.getDate() + 1); x.setHours(+q.slice(3), 0, 0, 0); t = +x; } else t = Math.ceil((Date.now() + +q * 60000) / 300000) * 300000; $('#whenIn').value = toInput(t); if (document.querySelector('[data-wtype=now]')?.getAttribute('aria-pressed') === 'true') document.querySelector('[data-wtype=depart]').click(); return; }
+  if (d.fsize) { S.fsize = +d.fsize; save(); applyFont(); renderSettings(); return; }
   if (d.fontpick) { S.font = d.fontpick; save(); applyFont(); renderSettings(); return; }
   if (d.themepick) { S.theme = d.themepick; save(); applyTheme(); renderSettings(); return; }
   if (d.unvia) { S.via.splice(+d.unvia, 1); save(); renderTrip(); plan(); return; }

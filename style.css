@@ -363,3 +363,4 @@ body,button,input,textarea,select{font-family:var(--font,"Nanum Pen Script"),"Ap
 .whenbar span{color:var(--gray);font-size:14px}
 .whenbar span b{color:var(--ink)}
 .fontpick,.fontpick small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route .top{flex-wrap:wrap;row-gap:4px}
