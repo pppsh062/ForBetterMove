@@ -617,7 +617,7 @@ function card(it, tag) {
   });
   const dep = mins(it.s - now), star = it.transit.some(isStar);
   return `<button class="route" data-key="${esc(it.key)}" aria-current="${it.key === selKey}">
-    <div class="top"><span class="min">${dur(total).replace(/(\d+)분$/, '$1<small>분</small>')}</span><span class="when">${hm(it.s)} – ${hm(it.e)}</span>${tag ? `<span class="tag">${tag}</span>` : star ? '<span class="tag">★ 내 노선</span>' : ''}</div>
+    <div class="top"><span class="min">${dur(total)}</span><span class="when">${hm(it.s)} – ${hm(it.e)}</span>${tag ? `<span class="tag">${tag}</span>` : star ? '<span class="tag">★ 내 노선</span>' : ''}</div>
     <div class="legs">${parts.join('<span class="sep">›</span>')}</div>
     ${it.transit.some(l => l.dis && !l.dis.other) ? `<div class="diswarn">${ICON.warn}${it.transit.filter(l => l.dis && !l.dis.other).map(l => esc(l.name) + ' ' + esc(l.dis.alt ? '우회 · ' + l.dis.alt.name + '에서 하차' : l.dis.title)).join(' · ')}</div>` : ''}
     ${(() => { const c = it.transit.filter(l => l.crowd); if (!c.length) return ''; const w = c.reduce((a, b) => b.crowd.v > a.crowd.v ? b : a), [, n, k] = crowdLv(w.crowd.v); return `<div class="crowdline ${k}">${ICON.people}${esc(w.name)} 타는 역 사람 ${n}</div>`; })()}

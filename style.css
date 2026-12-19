@@ -85,7 +85,7 @@ a{color:var(--accent)}
 .route[aria-current=true]{border-color:var(--accent);background:var(--soft)}
 .route .top{display:flex;align-items:center;gap:10px}
 .route .min{font-family:var(--cute);font-size:30px;line-height:1;font-variant-numeric:tabular-nums}
-.route .min small{font-size:17px;margin-left:1px}
+.route .min{white-space:nowrap}
 .route .when{color:var(--gray);font-size:14px;font-variant-numeric:tabular-nums}
 .route .tag{margin-left:auto;font-family:var(--cute);font-size:14px;padding:4px 10px;border-radius:12px;background:var(--accent);color:var(--accent-ink);white-space:nowrap}
 .route .meta{color:var(--gray);font-size:13.5px;margin-top:8px}
