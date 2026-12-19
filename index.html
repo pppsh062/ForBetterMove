@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>ForBetterMove</title>
+<meta name="description" content="최단·환승 적게·선호 노선 대중교통 길찾기, 실시간 지도와 정류장까지 도보 안내">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121419" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="BetterMove">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="지도"></div>
+
+<header id="top">
+  <div class="card trip">
+    <div class="row">
+      <span class="dot from" aria-hidden="true"></span>
+      <button id="fromBtn" class="field" aria-label="출발지 바꾸기">현재 위치</button>
+      <button id="swapBtn" class="icon-btn" aria-label="출발지와 목적지 바꾸기"><svg viewBox="0 0 24 24"><path d="M7 4v13m0 0-3-3m3 3 3-3M17 20V7m0 0-3 3m3-3 3 3"/></svg></button>
+    </div>
+    <div class="row">
+      <span class="dot to" aria-hidden="true"></span>
+      <button id="toBtn" class="field placeholder" aria-label="목적지 검색">목적지 검색 · 우편번호, 상호, 건물</button>
+      <button id="gearBtn" class="icon-btn" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+  </div>
+  <nav id="modes" class="chips" aria-label="경로 방식"></nav>
+</header>
+
+<button id="locBtn" class="fab" aria-label="내 위치로"><svg viewBox="0 0 24 24"><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" class="fill"/></svg></button>
+
+<section id="sheet" class="sheet" aria-label="경로">
+  <button id="grip" class="grip" aria-label="경로 목록 펼치기·접기"><span></span></button>
+  <div id="live" class="live" hidden></div>
+  <div id="sheetBody" class="sheet-body"></div>
+</section>
+
+<!-- 검색 -->
+<section id="search" class="panel" hidden aria-label="장소 검색">
+  <div class="panel-head">
+    <button class="icon-btn back" data-close aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="우편번호, 상호, 건물 이름" aria-label="장소 검색어">
+  </div>
+  <div id="results" class="list"></div>
+</section>
+
+<!-- 설정 -->
+<section id="settings" class="panel" hidden aria-label="설정">
+  <div class="panel-head">
+    <button class="icon-btn back" data-close aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2>설정</h2>
+  </div>
+  <div id="setBody" class="list pad"></div>
+</section>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="app.js"></script>
+</body>
+</html>
