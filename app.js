@@ -16,7 +16,7 @@ const DEF = {
   work: null,
   favs: [{ name: 'Boots 피카딜리', addr: 'Piccadilly Circus, London', lat: 51.5102, lon: -0.1347 }],
   recent: [], stars: ['1', 'N1'], mode: 'fast', units: 'auto', from: { type: 'here' }, to: null,
-  via: [], friend: null, notes: {}, theme: 'auto', gkey: '',
+  via: [], friend: null, notes: {}, loves: {}, theme: 'auto', gkey: '',
 };
 let S;
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { S = { ...DEF }; }
@@ -48,6 +48,7 @@ const ICON = {
   note: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>',
   wifi: '<svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" class="fill"/></svg>',
   wc: '<svg viewBox="0 0 24 24"><rect x="6" y="10" width="12" height="11" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/><circle cx="12" cy="15.5" r="1.4" class="fill"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9.2-9.3C1.6 7.4 3.8 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.4 0 5.6 3.4 4.4 6.7C19.5 15.4 12 20 12 20z"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>',
 };
@@ -132,7 +133,7 @@ function applyTheme() {
 }
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 darkQ.addEventListener?.('change', () => { if (!S.theme || S.theme === 'auto') applyTheme(); });
-const routeLayer = L.layerGroup().addTo(map);
+const routeLayer = L.layerGroup().addTo(map), loveLayer = L.layerGroup().addTo(map);
 let meMarker = null, meCircle = null, destMarker = null, originMarker = null, viaMarkers = [];
 function drawMe() {
   if (!here) return;
@@ -144,6 +145,8 @@ function drawEnds() {
   destMarker?.remove(); originMarker?.remove(); destMarker = originMarker = null;
   if (S.to) destMarker = L.marker([S.to.lat, S.to.lon], { icon: L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [34, 34] }), title: S.to.name }).addTo(map);
   viaMarkers.forEach(m => m.remove()); viaMarkers = S.via.map(v => L.marker([v.lat, v.lon], { icon: L.divIcon({ className: '', html: '<div class="viapin"></div>', iconSize: [22, 22] }), title: '경유 ' + v.name }).addTo(map));
+  loveLayer.clearLayers();
+  for (const v of Object.values(S.loves || {})) if (v.heart) L.marker([v.p.lat, v.p.lon], { icon: L.divIcon({ className: '', html: `<div class="lovepin">${ICON.heart}</div>`, iconSize: [26, 26] }), title: '♥ ' + v.p.name }).on('click', () => openLove(v.p)).addTo(loveLayer);
   if (S.from.type !== 'here') originMarker = L.marker([S.from.lat, S.from.lon], { icon: L.divIcon({ className: '', html: '<div class="origin"></div>', iconSize: [18, 18] }), title: S.from.name }).addTo(map);
 }
 // 지도를 길게 누르면 그곳이 목적지
@@ -162,28 +165,49 @@ function fitRoute() {
   map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, $('#top').getBoundingClientRect().height + 20], paddingBottomRight: [30, sheetPx() + 20], maxZoom: 16 });
 }
 function drawRoute() {
-  routeLayer.clearLayers();
+  routeLayer.clearLayers(); stopMarks = [];
   const it = current(); if (!it) return;
   const dark = isDark();
   for (const l of it.legs) {
     if (l.walk) { L.polyline(l.pts, { color: dark ? '#cfd5df' : '#5b6270', weight: 5, dashArray: '1 10', lineCap: 'round', opacity: .9 }).addTo(routeLayer); continue; }
     L.polyline(l.pts, { color: dark ? '#000' : '#fff', weight: 11, opacity: .85, lineCap: 'round', lineJoin: 'round' }).addTo(routeLayer);
     L.polyline(l.pts, { color: l.color, weight: 7, lineCap: 'round', lineJoin: 'round' }).addTo(routeLayer);
-    L.marker(l.pts[0], { icon: L.divIcon({ className: '', html: `<div class="stopdot" style="--c:${l.color}"></div>`, iconSize: [16, 16] }), title: l.from.name + ' 승차' }).addTo(routeLayer);
+    // 지나가는 정류장: 작은 점. 누르면 이름이 보인다
+    (l.intermediateStops || []).forEach((st, j) => {
+      const m = L.circleMarker([st.lat, st.lon], { radius: 5, color: l.color, weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(esc(st.name), { direction: 'top', offset: [0, -6] }).addTo(routeLayer);
+      stopMarks.push({ m, along: l.stopAlong?.[j] ?? l.d0, leg: l, name: st.name });
+    });
+    L.marker(l.pts[0], { icon: L.divIcon({ className: '', html: `<div class="stopdot" style="--c:${l.color}"></div>`, iconSize: [16, 16] }), title: l.from.name + ' 승차' }).bindTooltip(esc(l.from.name) + ' 승차', { direction: 'top', offset: [0, -8] }).addTo(routeLayer);
+    L.marker(l.pts[l.pts.length - 1], { icon: L.divIcon({ className: '', html: `<div class="stopdot off" style="--c:${l.color}"></div>`, iconSize: [16, 16] }), title: l.to.name + ' 하차' }).bindTooltip(esc(l.to.name) + ' 하차', { direction: 'top', offset: [0, -8] }).addTo(routeLayer);
   }
+  if (live) markStops(live.last);
+}
+let stopMarks = [];
+// 안내 중: 지난 정류장은 흐리게, 다음 정류장은 크게 이름과 함께
+function markStops(along) {
+  const dark = isDark(), next = stopMarks.find(s => s.along > along + 30 && along >= s.leg.d0 - 1);
+  for (const s of stopMarks) {
+    const past = s.along <= along + 30, isNext = s === next;
+    s.m.setStyle({ radius: isNext ? 8 : past ? 4 : 5, color: past ? (dark ? '#6b7280' : '#a7adb8') : s.leg.color, fillColor: isNext ? s.leg.color : '#fff', weight: isNext ? 4 : 3 });
+    if (isNext) { s.m.bringToFront(); if (!s.m.isTooltipOpen()) s.m.openTooltip(); } else if (s.m.isTooltipOpen() && s.shown) s.m.closeTooltip();
+    s.shown = isNext;
+  }
+  return next;
 }
 
 // ---------- 경로 찾기 ----------
-const MODES = [['fast', '최단'], ['few', '환승 적게'], ['rail', '지하철·기차'], ['bus', '버스'], ['mine', '내 노선']];
+const MODES = [['fast', '최단'], ['few', '쉬운 길'], ['rail', '지하철·기차'], ['bus', '버스'], ['mine', '내 노선']];
 let plans = null, selKey = null, view = 'list', reqId = 0, live = null;
 const RAILQ = korea => '&transitModes=SUBWAY,METRO,RAIL,REGIONAL_RAIL,REGIONAL_FAST_RAIL,SUBURBAN,HIGHSPEED_RAIL,LONG_DISTANCE' + (korea ? '' : ',TRAM');
 const BUSQ = korea => '&transitModes=BUS,COACH' + (korea ? ',TRAM' : '');
 const ll5 = p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5);
 const sigOf = it => it.legs.map(l => l.mode + (l.routeShortName || '') + l.startTime).join('|');
-// 한 구간: 전체·철도만·버스만 세 번 물어 겹치는 것을 지운 원래 경로들. 모두 실패하면 null
+// 서버는 기본으로 15분 넘게 걷는 길을 빼서, 역까지 조금 더 걸으면 한 번에 가는 쉬운 길을 놓친다.
+// 그래서 20분까지 걷는 길, 갈아타지 않는 길(maxTransfers=1이 이 서버에선 '바로 가는 것만'), 철도만, 버스만을 함께 묻는다
+const LONGWALK = '&maxPreTransitTime=1200&maxPostTransitTime=1200';
 async function planRaw(a, b, t, korea, n = 5) {
   const base = `plan?fromPlace=${ll5(a)}&toPlace=${ll5(b)}&numItineraries=${n}&timetableView=false&time=${new Date(t).toISOString()}`;
-  const got = await Promise.all([['all', ''], ['rail', RAILQ(korea)], ['bus', BUSQ(korea)]].map(async ([k, q]) => {
+  const got = await Promise.all([['all', ''], ['walk', LONGWALK], ['direct', LONGWALK + '&maxTransfers=1'], ['rail', RAILQ(korea) + LONGWALK], ['bus', BUSQ(korea) + LONGWALK]].map(async ([k, q]) => {
     try { const r = await fetch(API + base + q); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); return [...(j.itineraries || []), ...(k === 'all' ? j.direct || [] : [])]; } catch { return null; }
   }));
   if (got.every(x => !x)) return null;
@@ -218,7 +242,10 @@ async function plan() {
   }
   const seen = new Map();
   for (const p of parts) { const it = { legs: p.legs, startTime: p.start, endTime: p.legs[p.legs.length - 1]?.endTime || p.start, transfers: p.x }; const k = sigOf(it); if (!seen.has(k)) seen.set(k, prep(it, o, korea, k)); }
-  plans = { list: [...seen.values()].filter(i => i.e > Date.now() - 60000), korea, at: Date.now(), o, d };
+  // 더 늦게 닿고, 더 갈아타고, 더 걷는 경로는 고를 이유가 없으니 뺀다
+  const all = [...seen.values()].filter(i => i.e > Date.now() - 60000);
+  const worse = (a, b) => b !== a && b.e <= a.e && b.x <= a.x && b.walkM <= a.walkM + 60 && b.s >= a.s - 60000 && (b.e < a.e || b.x < a.x || b.walkM < a.walkM - 60);
+  plans = { list: all.filter(a => !all.some(b => worse(a, b))), korea, at: Date.now(), o, d };
   const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list';
   render(); drawRoute(); fitRoute();
 }
@@ -243,7 +270,12 @@ function listFor(mode) {
   if (mode === 'rail') L = L.filter(i => i.transit.length && i.transit.every(l => l.k !== 'bus'));
   if (mode === 'bus') L = L.filter(i => i.transit.length && i.transit.every(l => l.k === 'bus'));
   if (mode === 'mine') L = L.filter(i => i.transit.some(isStar));
-  return L.sort(mode === 'few' ? (a, b) => a.x - b.x || a.e - b.e : (a, b) => a.e - b.e);
+  return L.sort(mode === 'few' ? easier : (a, b) => a.e - b.e);
+}
+// 쉬운 길: 덜 갈아타고, 그다음 도착 시각에 걷는 시간을 한 번 더 얹은 값이 작은 순 (걷기를 두 배로 힘들게 친다)
+const effort = i => i.e + i.walkM / 80 * 60000;
+const easier = (a, b) => a.x - b.x || effort(a) - effort(b);
+function easiest(L) { return [...L].sort(easier)[0];
 }
 const current = () => live?.it ?? plans?.list?.find(i => i.key === selKey) ?? null;
 
@@ -340,14 +372,16 @@ function updateLive() {
     } else { txt = `<b>${esc(S.to.name)}</b>까지 도보 ${r ? '약 ' : ''}${wmin}분`; link = `<a class="btn" href="${gWalk([S.to.lat, S.to.lon])}" target="_blank" rel="noopener">${ICON.walk}길안내</a>`; }
   } else {
     const leftStops = (leg.stopAlong || []).filter(a => a > along + 30).length + 1;
+    const nx = stopMarks.find(s => s.leg === leg && s.along > along + 30);
     big = leftStops + '정거장';
     txt = `${lineBadge(leg, true)} <b>${esc(leg.to.name)}</b>에서 하차`;
-    sub = `${hm(leg.e)} 도착 예정 · ${mins(leg.e - now)}분 남음`;
+    sub = `${leftStops > 1 && nx ? `다음 정류장 <b style="display:inline">${esc(nx.name)}</b> · ` : leftStops === 1 ? '<b style="color:var(--pin)">다음에 내려요</b> · ' : ''}${hm(leg.e)} 도착 예정 · ${mins(leg.e - now)}분 남음`;
   }
   box.innerHTML = `<div class="head"><span class="pct">${pct}%</span><span class="left">${dist(leftM, r)} 남음 · ${hm(it.e)} 도착</span><button class="stop" data-act="stop">안내 끝</button></div>
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="목적지까지 진행"><i style="width:${pct}%"></i></div>
     <div class="next"><span class="big">${big}</span><span class="txt">${txt}${sub ? `<span class="s">${sub}</span>` : ''}${off ? '<span class="s">경로에서 벗어났어요 · 직선거리로 계산 중</span>' : ''}</span>${link}</div>`;
   if (view === 'detail') document.querySelectorAll('.step').forEach((el, i) => el.classList.toggle('now', i === idx));
+  markStops(along);
 }
 
 // ---------- 링크 ----------
@@ -371,7 +405,7 @@ function renderTrip() {
 }
 // 귀여운 버스 그림 (빈 화면과 기다리는 동안)
 const MASCOT = (bob, label) => `<svg class="mascot${bob ? ' bob' : ''}" viewBox="0 0 92 72" role="img" aria-label="${label || '버스'}"><g stroke="none"><rect x="6" y="6" width="80" height="52" rx="16" fill="currentColor"/><rect x="16" y="14" width="60" height="18" rx="7" fill="#fff" opacity=".92"/><circle cx="34" cy="42" r="3.4" fill="#23262F"/><circle cx="58" cy="42" r="3.4" fill="#23262F"/><circle cx="25" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="67" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="26" cy="61" r="7.5" fill="#23262F"/><circle cx="66" cy="61" r="7.5" fill="#23262F"/><circle cx="26" cy="61" r="2.6" fill="#fff"/><circle cx="66" cy="61" r="2.6" fill="#fff"/></g><path d="M41 47q5 4.5 10 0" stroke="#23262F" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`;
-const TOOLS = () => `<div class="tools"><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
+const TOOLS = () => `<div class="tools"><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트 장소<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
 function card(it, tag) {
   const total = it.e - it.s, now = Date.now();
   const parts = []; it.legs.forEach((l, i) => {
@@ -404,6 +438,7 @@ function detail(it) {
       <b>${lineBadge(l, true)} ${l.headsign ? esc(l.headsign) + ' 방면' : ''}</b>
       <span class="sub">${hm(l.s)} <b style="display:inline">${esc(l.from.name)}</b> 승차${l.realTime ? ' · 실시간' : ''}${l.s > now ? ` · ${mins(l.s - now)}분 후` : ''}</span>
       <span class="sub">${n}정거장 · ${dur(l.e - l.s)} · ${hm(l.e)} ${esc(l.to.name)} 하차</span>
+      ${n > 1 ? `<details class="stops"><summary>지나가는 정류장 ${n - 1}곳</summary><ol>${l.intermediateStops.map(st => `<li><span>${st.arrival ? hm(Date.parse(st.arrival)) : ''}</span>${esc(st.name)}</li>`).join('')}</ol></details>` : ''}
       <div class="act"><button class="btn small" data-star="${esc(l.name)}" aria-pressed="${isStar(l)}">${isStar(l) ? '★ 내 노선' : '☆ 내 노선에 담기'}</button></div></div></li>`;
   }
   return `<div class="detail">
@@ -414,7 +449,7 @@ function detail(it) {
     <div class="btn-row"><button class="btn go" data-act="live">${ICON.go}출발하기</button>
       <a class="btn" href="${plans?.korea ? kakao() : gTransit()}" target="_blank" rel="noopener">${ICON.map}${plans?.korea ? '카카오맵' : 'Google 지도'}</a></div>
     <ol class="steps">${steps}<li class="step end"><span class="ic">${ICON.pin}</span><div><b>${esc(S.to.name)}</b><span class="sub">${hm(it.e)} 도착</span></div></li></ol>
-    ${memoCard(S.to)}
+    ${loveCard(S.to)}${memoCard(S.to)}
     <div class="btn-row"><button class="btn" data-food="to">${ICON.cafe}도착지 근처 카페·식당</button></div>
   </div>`;
 }
@@ -445,8 +480,9 @@ function render() {
     body.innerHTML = `<div class="empty">${MASCOT(false)}<div class="say">${esc(why)}</div><div class="btn-row"><button class="btn" data-mode="fast">최단 경로 보기</button>${S.mode === 'mine' ? '<button class="btn" data-act="settings">내 노선 편집</button>' : ''}</div></div>`;
     return;
   }
-  const fastest = Math.min(...L.map(i => i.e)), fewest = Math.min(...L.map(i => i.x));
-  const tagOf = it => S.mode !== 'few' && it.e === fastest && it === L.find(x => x.e === fastest) ? '가장 빠름' : S.mode === 'few' && it.x === fewest && it === L[0] ? '환승 최소' : '';
+  const fastest = Math.min(...L.map(i => i.e));
+  const easy = easiest(L), first = L.find(x => x.e === fastest);
+  const tagOf = it => S.mode !== 'few' && it === first ? '가장 빠름' : it === easy && (S.mode === 'few' || it !== first) ? (it.x === 0 && it.transit.length ? '갈아타기 없음' : '쉬운 길') : '';
   body.innerHTML = L.map(it => card(it, tagOf(it))).join('') +
     `<div class="note" style="display:flex;align-items:center;gap:8px;justify-content:center;padding:6px 0">${mins(Date.now() - plans.at)}분 전 검색 <button class="btn small" data-act="replan">${ICON.refresh}새로고침</button></div>` + TOOLS();
 }
@@ -503,7 +539,7 @@ function savedList() {
 }
 function openSearch(forWhat) {
   searchFor = forWhat; $('#search').hidden = false; const q = $('#q'); q.value = '';
-  q.placeholder = forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
+  q.placeholder = forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'love' ? '하트·리뷰할 곳 · 카페, 식당 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
   $('#results').innerHTML = savedList(); setTimeout(() => q.focus(), 50);
 }
 $('#q').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => runSearch(e.target.value), 300); });
@@ -513,6 +549,7 @@ function pick(p) {
   if (searchFor === 'home' || searchFor === 'work') { S[searchFor] = { ...p, name: searchFor === 'home' ? '집' : '회사', addr: p.addr || p.name }; save(); renderSettings(); $('#settings').hidden = false; toast((searchFor === 'home' ? '집' : '회사') + ' 위치를 저장했어요'); return; }
   if (searchFor === 'friend') { if (p === 'here') return; S.friend = p; save(); openMeet(); return; }
   if (searchFor === 'note') { if (p !== 'here') openNote(p); return; }
+  if (searchFor === 'love') { if (p !== 'here') openLove(p); return; }
   if (searchFor === 'via') { if (p === 'here') return; S.via = [...S.via, { name: p.name, addr: p.addr, lat: p.lat, lon: p.lon, stay: 0 }].slice(0, 2); save(); renderTrip(); plan(); toast('경유지를 넣었어요'); return; }
   if (p !== 'here' && !['집', '회사'].includes(p.name)) { S.recent = [p, ...S.recent.filter(r => r.name !== p.name)].slice(0, 8); }
   if (searchFor === 'from') { S.from = p === 'here' ? { type: 'here' } : { type: 'place', ...p }; save(); plan(); if (meetBack) { meetBack = false; openMeet(); } }
@@ -551,6 +588,45 @@ function openNotes() {
     ${all.length ? `<div class="group" style="padding-left:2px">저장한 메모 ${all.length}곳</div>` + all.map(n => `<div class="place" style="padding:8px 0"><button class="place" style="padding:0;min-height:0;flex:1" data-note="${enc(n.p)}">${pi('note')}<span class="pt"><b>${esc(n.p.name)}</b><span>${[n.wc && '화장실', (n.ssid || n.pw) && '와이파이', n.memo && '메모'].filter(Boolean).join(' · ')}</span></span></button>
       <button class="icon-btn" data-pick-to="${enc(n.p)}" aria-label="${esc(n.p.name)}로 길찾기">${ICON.go}</button></div>`).join('')
     : `<div class="empty">${MASCOT(false)}<div class="say">아직 메모가 없어요</div><div class="note">자주 가는 카페의 화장실 비번, 와이파이를 적어 두세요</div></div>`}`);
+}
+
+// ---------- 하트 장소와 나만의 리뷰 (이 기기에만) ----------
+const loveOf = p => p ? S.loves[nkey(p)] : null;
+const plain = p => ({ name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon });
+const starsTxt = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+const heartBtn = (p, kind) => { const on = !!loveOf(p)?.heart; return `<button class="icon-btn heart${on ? ' on' : ''}" data-heart="${enc({ ...plain(p), kind })}" aria-pressed="${on}" aria-label="${esc(p.name)} 하트">${ICON.heart}</button>`; };
+function setLove(p, patch) {
+  const k = nkey(p), v = { p: plain(p), kind: p.kind || S.loves[k]?.kind || '', at: Date.now(), ...S.loves[k], ...patch };
+  if (v.heart || v.rate || v.review) S.loves[k] = v; else delete S.loves[k];
+  save(); drawEnds();
+}
+function loveCard(p) {
+  if (!p) return '';
+  const v = loveOf(p);
+  if (!v?.rate && !v?.review) return `<div class="btn-row">${heartBtn(p).replace('icon-btn heart', 'btn heart')}<button class="btn" data-love="${enc(plain(p))}">${ICON.star}리뷰 쓰기</button></div>`;
+  return `<div class="memo love"><div class="memo-head"><b>${ICON.star}내 리뷰 <span class="rate" aria-label="별 ${v.rate || 0}개">${starsTxt(v.rate || 0)}</span></b>${heartBtn(p)}<button class="btn small" data-love="${enc(plain(p))}">고치기</button></div>
+    ${v.review ? `<p style="margin:6px 0 0;white-space:pre-wrap">${esc(v.review)}</p>` : ''}${v.day ? `<p class="note" style="margin:6px 0 0">${esc(v.day)} 방문</p>` : ''}</div>`;
+}
+function openLove(p) {
+  const v = loveOf(p) || {};
+  openTool('나만의 리뷰', `<div class="set-sec"><h3>${esc(p.name)}</h3>${p.addr ? `<p class="note" style="margin:-6px 0 10px">${esc(p.addr)}</p>` : ''}
+    <div class="rate-pick" role="radiogroup" aria-label="별점">${[1, 2, 3, 4, 5].map(n => `<button role="radio" data-rate="${n}" aria-checked="${n === (v.rate || 0)}" aria-label="별 ${n}개" class="${n <= (v.rate || 0) ? 'on' : ''}">${ICON.star}</button>`).join('')}</div>
+    <label class="fld"><span>${ICON.note}리뷰</span><textarea id="lvText" rows="4" placeholder="예: 라테가 진하고 창가 자리가 좋아요. 주말엔 붐벼요">${esc(v.review || '')}</textarea></label>
+    <label class="fld"><span>${ICON.clock}다녀온 날</span><input id="lvDay" type="date" value="${esc(v.day || '')}"></label>
+    <label class="check"><input type="checkbox" id="lvHeart"${v.heart || !loveOf(p) ? ' checked' : ''}> ${ICON.heart} 하트 장소에 담기</label>
+    <div class="btn-row"><button class="btn primary" data-savelove="${enc(plain(p))}">저장</button>${loveOf(p) ? `<button class="btn" data-dellove="${enc(plain(p))}">지우기</button>` : ''}<button class="btn" data-pick-to="${enc(plain(p))}">${ICON.go}길찾기</button></div>
+    <p class="note">이 기기에만 저장돼요. 다른 사람에게 보이지 않아요.</p></div>`);
+}
+let lovesTab = 'all';
+function openLoves() {
+  const all = Object.values(S.loves).filter(v => lovesTab === 'all' || (lovesTab === 'review' ? v.rate || v.review : v.kind === lovesTab)).sort((a, b) => (b.rate || 0) - (a.rate || 0) || b.at - a.at);
+  const tabs = [['all', '전체'], ['cafe', '카페'], ['restaurant', '식당'], ['review', '리뷰 쓴 곳']];
+  openTool('하트 장소', `<div class="seg">${tabs.map(([k, n]) => `<button data-lovetab="${k}" aria-pressed="${lovesTab === k}">${n}</button>`).join('')}</div>
+    <div class="btn-row"><button class="btn primary" data-setplace="love">${ICON.plus}장소 찾아서 하트·리뷰</button></div>
+    <div class="spots">${all.length ? all.map(v => `<div class="spot"><button class="spot-main" data-love="${enc(v.p)}"><span class="pi">${ICON[v.kind === 'restaurant' ? 'food' : v.kind === 'cafe' ? 'cafe' : 'pin']}</span>
+      <span class="pt"><b>${esc(v.p.name)}</b><span>${[v.rate ? starsTxt(v.rate) : '', v.review ? v.review.replace(/\s+/g, ' ') : '리뷰 쓰기'].filter(Boolean).map(esc).join(' · ')}</span></span></button>
+      ${heartBtn(v.p, v.kind)}<button class="icon-btn" data-pick-to="${enc(v.p)}" aria-label="${esc(v.p.name)}로 길찾기">${ICON.go}</button></div>`).join('')
+    : `<div class="empty">${MASCOT(false)}<div class="say">아직 하트한 곳이 없어요</div><div class="note">카페·식당 목록에서 ♡를 누르면 여기 모여요</div></div>`}</div>`);
 }
 
 // ---------- 친구와 중간에서 만나기 ----------
@@ -648,8 +724,8 @@ async function loadGoogle() {
 const gSearch = p => `https://www.google.com/maps/search/${encodeURIComponent(p.name)}/@${p.lat},${p.lon},18z`;
 function foodRow(p) {
   return `<div class="spot"><button class="spot-main" data-pick-to="${enc({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon })}"><span class="pi">${ICON[food.kind === 'cafe' ? 'cafe' : 'food']}</span>
-    <span class="pt"><b>${esc(p.name)}${p.isNew ? '<em class="new">NEW</em>' : ''}</b><span>${[p.rating ? `★ ${p.rating.toFixed(1)} (${p.n.toLocaleString()})` : '', p.cuisine, dist(p.d), p.isNew && p.born ? new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' }).format(p.born) + ' 지도에 등록' : ''].filter(Boolean).map(esc).join(' · ')}</span></span></button>
-    <a class="icon-btn" href="${p.url || gSearch(p)}" target="_blank" rel="noopener" aria-label="${esc(p.name)} Google 지도에서 평점 보기">${ICON.map}</a></div>`;
+    <span class="pt"><b>${esc(p.name)}${p.isNew ? '<em class="new">NEW</em>' : ''}</b><span>${[loveOf(p)?.rate ? `내 별점 ${'★'.repeat(loveOf(p).rate)}` : '', p.rating ? `★ ${p.rating.toFixed(1)} (${p.n.toLocaleString()})` : '', p.cuisine, dist(p.d), p.isNew && p.born ? new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' }).format(p.born) + ' 지도에 등록' : ''].filter(Boolean).map(esc).join(' · ')}</span></span></button>
+    ${heartBtn({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon }, food.kind)}<a class="icon-btn" href="${p.url || gSearch(p)}" target="_blank" rel="noopener" aria-label="${esc(p.name)} Google 지도에서 평점 보기">${ICON.map}</a></div>`;
 }
 function renderFood() {
   const { c, kind, sort } = food, seg = (k, list) => `<div class="seg">${list.map(([v, n]) => `<button data-${k}="${v}" aria-pressed="${food[k === 'fkind' ? 'kind' : 'sort'] === v}">${n}</button>`).join('')}</div>`;
@@ -686,7 +762,8 @@ function renderSettings() {
     <form class="add" id="starForm"><input id="starIn" placeholder="노선 번호 · 예: 1, N1, Jubilee, 2호선" aria-label="노선 번호" autocomplete="off"><button class="btn primary">추가</button></form>
     <p class="note">'내 노선' 탭은 이 노선이 들어간 경로만 보여줘요. 경로 상세에서 노선을 바로 추가할 수도 있어요.</p></div>
   <div class="set-sec"><h3>즐겨찾기</h3>${S.favs.length ? S.favs.map((f, i) => `<div class="set-row"><div class="grow"><b>${esc(f.name)}</b><span>${esc(f.addr || '')}</span></div><button class="icon-btn" data-unfav="${i}" aria-label="${esc(f.name)} 지우기">${ICON.x}</button></div>`).join('') : '<p class="note">검색 결과의 별을 눌러 추가하세요.</p>'}</div>
-  <div class="set-sec"><h3>장소 메모</h3><div class="set-row">${pi('note')}<div class="grow"><b>${Object.keys(S.notes).length}곳</b><span>화장실·와이파이 비밀번호</span></div><button class="btn small" data-act="notes">보기</button></div></div>
+  <div class="set-sec"><h3>장소 메모</h3><div class="set-row">${pi('note')}<div class="grow"><b>${Object.keys(S.notes).length}곳</b><span>화장실·와이파이 비밀번호</span></div><button class="btn small" data-act="notes">보기</button></div>
+    <div class="set-row">${pi('heart')}<div class="grow"><b>하트 ${Object.values(S.loves).filter(v => v.heart).length}곳 · 리뷰 ${Object.values(S.loves).filter(v => v.rate || v.review).length}개</b><span>내가 좋아하는 카페·식당</span></div><button class="btn small" data-act="loves">보기</button></div></div>
   <div class="set-sec"><h3>Google 평점 (선택)</h3><p class="note" style="margin-top:0">Google Places API 키를 넣으면 카페·식당의 Google 평점 순 목록을 앱 안에서 보여 줘요. 키는 이 기기에만 저장되고 Google에만 보내져요. 키가 없어도 Google 지도 링크로 평점을 볼 수 있어요.</p>
     ${S.gkey ? `<div class="set-row"><div class="grow"><b>키 저장됨</b><span>····${esc(S.gkey.slice(-4))}</span></div><button class="btn small" data-act="delkey">지우기</button></div>` : `<form class="add" id="gkeyForm"><input id="gkeyIn" type="password" placeholder="API 키 붙여넣기" aria-label="Google Places API 키" autocomplete="off"><button class="btn primary">저장</button></form>`}</div>
   <div class="set-sec"><h3>거리 단위</h3><div class="seg">${[['auto', '자동'], ['km', 'km · m'], ['mi', 'mi · ft']].map(([u, n]) => `<button data-units="${u}" aria-pressed="${S.units === u}">${n}</button>`).join('')}</div></div>
@@ -734,6 +811,16 @@ document.addEventListener('click', e => {
   if (d.fsort) { food.sort = d.fsort; renderFood(); if (d.fsort === 'rating' && S.gkey && (!food.g || food.g.err)) loadGoogle(); return; }
   if (d.pickTo) { const p = JSON.parse(d.pickTo); $('#tool').hidden = true; setTo({ name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon }); return; }
   if (d.note) { $('#tool').hidden = true; openNote(JSON.parse(d.note)); return; }
+  if (d.heart) { const p = JSON.parse(d.heart), on = !loveOf(p)?.heart; setLove(p, { heart: on, ...(p.kind ? { kind: p.kind } : {}) });
+    document.querySelectorAll('[data-heart]').forEach(b => { if (nkey(JSON.parse(b.dataset.heart)) === nkey(p)) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
+    toast(on ? '하트 장소에 담았어요 ♥' : '하트를 뺐어요'); return; }
+  if (d.love) { openLove(JSON.parse(d.love)); return; }
+  if (d.rate) { const n = +d.rate; document.querySelectorAll('[data-rate]').forEach(b => { b.classList.toggle('on', +b.dataset.rate <= n); b.setAttribute('aria-checked', +b.dataset.rate === n); }); $('.rate-pick').dataset.v = n; return; }
+  if (d.savelove) { const p = JSON.parse(d.savelove), pick = $('.rate-pick'), cur = loveOf(p)?.rate || 0;
+    setLove(p, { rate: pick.dataset.v ? +pick.dataset.v : cur, review: $('#lvText').value.trim(), day: $('#lvDay').value, heart: $('#lvHeart').checked });
+    toast('리뷰를 저장했어요'); openLoves(); if (view === 'detail') render(); return; }
+  if (d.dellove) { delete S.loves[nkey(JSON.parse(d.dellove))]; save(); drawEnds(); toast('지웠어요'); openLoves(); if (view === 'detail') render(); return; }
+  if (d.lovetab) { lovesTab = d.lovetab; openLoves(); return; }
   if (d.savenote) { const p = JSON.parse(d.savenote), v = id => $(id).value.trim(), n = { p: { name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon }, wc: v('#nWc'), ssid: v('#nSsid'), pw: v('#nPw'), memo: v('#nMemo') };
     if (n.wc || n.ssid || n.pw || n.memo) S.notes[nkey(p)] = n; else delete S.notes[nkey(p)]; save(); toast('메모를 저장했어요'); openNotes(); render(); return; }
   if (d.delnote) { delete S.notes[nkey(JSON.parse(d.delnote))]; save(); toast('메모를 지웠어요'); openNotes(); render(); return; }
@@ -751,6 +838,7 @@ document.addEventListener('click', e => {
   else if (act === 'meet') openMeet();
   else if (act === 'findMeet') findMeet();
   else if (act === 'notes') { $('#settings').hidden = true; openNotes(); }
+  else if (act === 'loves') { $('#settings').hidden = true; openLoves(); }
   else if (act === 'foodRetry') { food.osm = null; renderFood(); loadFood(); }
   else if (act === 'delkey') { S.gkey = ''; save(); renderSettings(); }
   else if (act === 'reset') { if (t.dataset.sure) { localStorage.removeItem(KEY); location.reload(); } else { t.dataset.sure = 1; t.textContent = '한 번 더 누르면 지워져요'; } }
