@@ -282,3 +282,31 @@ button[disabled]{opacity:.45;pointer-events:none}
 .alertbar{display:flex;align-items:center;gap:10px;margin:8px 0 2px;padding:12px 14px;border-radius:16px;background:var(--pin);color:#fff;font-size:16px;line-height:1.35;animation:alertpop .5s ease 2}
 .alertbar svg{width:24px;height:24px;flex:none;stroke:#fff}
 @keyframes alertpop{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+.dis{margin:8px 0 2px;padding:10px 12px;border-radius:14px;background:#FFF0E6;color:#5A2A0C;font-size:14px;line-height:1.4}
+[data-dark] .dis{background:#3A2418;color:#FFD9C2}
+.dis.mild{background:var(--well);color:var(--ink)}
+.dis>b{display:flex;align-items:center;gap:6px;font-size:15px}
+.dis svg{width:17px;height:17px;flex:none}
+.dis p{margin:6px 0 0}
+.dis p span{display:inline-block;min-width:74px;font-weight:700;opacity:.75;margin-right:6px}
+.dis p.alt{font-size:15px}
+.dis details{margin-top:6px}.dis summary{cursor:pointer;font-weight:600;opacity:.8}
+.dis .btn{margin-top:8px}
+.diswarn{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;color:#C2410C;font-weight:600}
+[data-dark] .diswarn{color:#FFB38A}
+.diswarn svg{width:15px;height:15px;flex:none}
+.stops li.closed{color:#E5484D;text-decoration:line-through}
+.stopdot.alt{width:18px;height:18px;background:#E5484D;border-color:#fff}
+.past{margin:16px 0 4px;padding:12px 14px;border-radius:18px;background:var(--soft)}
+.past>b{display:flex;align-items:center;gap:6px;font-family:var(--cute);font-weight:400;font-size:17px;margin-bottom:6px}
+.past>b small{font-family:inherit;font-size:13px;color:var(--gray);margin-left:auto}
+.past>b svg{width:19px;height:19px}
+.trip{border-radius:14px;background:var(--card);margin-top:8px;padding:10px 12px}
+.trip summary{list-style:none;cursor:pointer;display:grid;gap:6px}
+.trip summary::-webkit-details-marker{display:none}
+.trip .tt b{display:block;font-weight:700}
+.trip .tt span{display:block;color:var(--gray);font-size:13px}
+.trip .legs{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.trip ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:14px}
+.trip ol li{display:flex;align-items:center;gap:6px}
+.trip ol svg{width:16px;height:16px;flex:none}

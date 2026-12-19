@@ -16,7 +16,7 @@ const DEF = {
   work: null,
   favs: [{ name: 'Boots 피카딜리', addr: 'Piccadilly Circus, London', lat: 51.5102, lon: -0.1347 }],
   recent: [], stars: ['1', 'N1'], mode: 'fast', units: 'auto', from: { type: 'here' }, to: null,
-  via: [], friend: null, notes: {}, loves: {}, alerts: true, theme: 'auto', gkey: '',
+  via: [], friend: null, notes: {}, loves: {}, alerts: true, trips: [], theme: 'auto', gkey: '',
 };
 let S;
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { S = { ...DEF }; }
@@ -49,6 +49,8 @@ const ICON = {
   wifi: '<svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" class="fill"/></svg>',
   wc: '<svg viewBox="0 0 24 24"><rect x="6" y="10" width="12" height="11" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/><circle cx="12" cy="15.5" r="1.4" class="fill"/></svg>',
   heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9.2-9.3C1.6 7.4 3.8 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.4 0 5.6 3.4 4.4 6.7C19.5 15.4 12 20 12 20z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+  hist: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>',
   bell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
   belloff: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 21h4M3 3l18 18"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
@@ -177,18 +179,23 @@ function drawRoute() {
     // 지나가는 정류장: 작은 점. 누르면 이름이 보인다
     (l.intermediateStops || []).forEach((st, j) => {
       const m = L.circleMarker([st.lat, st.lon], { radius: 5, color: l.color, weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(esc(st.name), { direction: 'top', offset: [0, -6] }).addTo(routeLayer);
-      stopMarks.push({ m, along: l.stopAlong?.[j] ?? l.d0, leg: l, name: st.name });
+      stopMarks.push({ m, along: l.stopAlong?.[j] ?? l.d0, leg: l, name: st.name, st });
+      if (st.closed) m.setStyle({ color: '#E5484D', fillColor: '#ddd', dashArray: '2 3', radius: 5 }).setTooltipContent(esc(st.name) + ' · 우회로 안 섬');
     });
     L.marker(l.pts[0], { icon: L.divIcon({ className: '', html: `<div class="stopdot" style="--c:${l.color}"></div>`, iconSize: [16, 16] }), title: l.from.name + ' 승차' }).bindTooltip(esc(l.from.name) + ' 승차', { direction: 'top', offset: [0, -8] }).addTo(routeLayer);
     L.marker(l.pts[l.pts.length - 1], { icon: L.divIcon({ className: '', html: `<div class="stopdot off" style="--c:${l.color}"></div>`, iconSize: [16, 16] }), title: l.to.name + ' 하차' }).bindTooltip(esc(l.to.name) + ' 하차', { direction: 'top', offset: [0, -8] }).addTo(routeLayer);
   }
+  for (const l of it.legs) if (l.dis?.alt) { const ll = l.pts[0] && pointAt(l, l.dis.alt.along); if (ll) L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="stopdot off alt" style="--c:${l.color}"></div>`, iconSize: [18, 18] }), zIndexOffset: 500 }).bindTooltip('우회 · 여기서 내려요: ' + esc(l.dis.alt.name), { direction: 'top', offset: [0, -8], permanent: true }).addTo(routeLayer); }
   if (live) markStops(live.last);
 }
+// 경로 위 거리(along)에 있는 점
+function pointAt(l, along) { for (let i = 1; i < l.pts.length; i++) if (l.cum[i] >= along) { const t = (along - l.cum[i - 1]) / ((l.cum[i] - l.cum[i - 1]) || 1); return [l.pts[i - 1][0] + t * (l.pts[i][0] - l.pts[i - 1][0]), l.pts[i - 1][1] + t * (l.pts[i][1] - l.pts[i - 1][1])]; } return l.pts[l.pts.length - 1]; }
 let stopMarks = [];
 // 안내 중: 지난 정류장은 흐리게, 다음 정류장은 크게 이름과 함께
 function markStops(along) {
-  const dark = isDark(), next = stopMarks.find(s => s.along > along + 30 && along >= s.leg.d0 - 1);
+  const dark = isDark(), next = stopMarks.find(s => !s.st.closed && s.along > along + 30 && along >= s.leg.d0 - 1);
   for (const s of stopMarks) {
+    if (s.st.closed) continue;
     const past = s.along <= along + 30, isNext = s === next;
     s.m.setStyle({ radius: isNext ? 8 : past ? 4 : 5, color: past ? (dark ? '#6b7280' : '#a7adb8') : s.leg.color, fillColor: isNext ? s.leg.color : '#fff', weight: isNext ? 4 : 3 });
     if (isNext) { s.m.bringToFront(); if (!s.m.isTooltipOpen()) s.m.openTooltip(); } else if (s.m.isTooltipOpen() && s.shown) s.m.closeTooltip();
@@ -250,6 +257,8 @@ async function plan() {
   plans = { list: all.filter(a => !all.some(b => worse(a, b))), korea, at: Date.now(), o, d };
   const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list';
   render(); drawRoute(); fitRoute();
+  const myId = reqId;
+  annotateDis(plans.list).then(() => { if (myId === reqId && plans?.list) { render(); drawRoute(); } });
 }
 const onlyKind = (r, korea, bus) => { const t = r.legs.filter(l => !/WALK|BIKE|CAR/.test(l.mode)); return t.length && t.every(l => (kindOf(l.mode, korea) === 'bus') === bus); };
 function prep(it, place, korea, key) {
@@ -358,24 +367,127 @@ function fireAlert(key, title, say) {
 function checkAlerts(st) {
   const { idx, along, off, it } = st, leg = it.legs[idx];
   if (off || !leg || leg.walk || along < leg.d0 - 5) return;
-  const left = (leg.stopAlong || []).filter(a => a > along + 30).length + 1;
-  const nxt = it.legs.slice(idx + 1).find(l => !l.walk), stop = leg.to.name;
+  const left = stopsLeft(leg, along), T = target(leg);
+  const nxt = it.legs.slice(idx + 1).find(l => !l.walk), stop = offName(leg);
+  if (along > T + 60) return;
   const then = nxt ? ` · ${nxt.name} 갈아타기` : '';
   const thenSay = nxt ? `. 내려서 ${nxt.name}${nxt.k === 'bus' ? '번 버스' : ''}로 갈아타세요` : '';
-  if (left <= 1 && leg.d1 - along > 150) fireAlert('pre' + idx, `다음 정거장 ${stop}에서 내려요${then}`, `다음 정거장, ${stop}에서 내리세요${thenSay}`);
-  if (leg.d1 - along <= 150) { live.fired.add('pre' + idx); fireAlert('now' + idx, `지금 ${stop}에서 내려요${then}`, `이번 정거장, ${stop}입니다. 지금 내리세요${thenSay}`); }
+  const altSay = leg.dis?.alt ? '. 우회 운행이라 원래 정류장에 서지 않아요' : '';
+  if (left <= 1 && T - along > 150) fireAlert('pre' + idx, `다음 정거장 ${stop}에서 내려요${then}`, `다음 정거장, ${stop}에서 내리세요${altSay}${thenSay}`);
+  if (T - along <= 150) { live.fired.add('pre' + idx); fireAlert('now' + idx, `지금 ${stop}에서 내려요${then}`, `이번 정거장, ${stop}입니다. 지금 내리세요${altSay}${thenSay}`); }
+}
+
+// ---------- 런던 우회 운행·정류장 폐쇄 (TfL 공개 API, 키 없이) ----------
+const TFL = 'https://api.tfl.gov.uk/';
+const tflCache = new Map();
+async function tflGet(path, ttl = 300000) {
+  const c = tflCache.get(path); if (c && Date.now() - c.t < ttl) return c.p;
+  const pr = fetch(TFL + path, { signal: AbortSignal.timeout?.(10000) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  tflCache.set(path, { t: Date.now(), p: pr }); return pr;
+}
+const nn = x => String(x || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// 이름이 같거나, 한쪽이 다른 쪽을 거의 다 덮을 때만 같은 정류장으로 본다 ('Perivale'과 'Perivale Lane'은 다르다)
+const sameStop = (a, b) => { a = nn(a).replace(/\b(station|stn|bus station)\b/g, '').trim(); b = nn(b).replace(/\b(station|stn|bus station)\b/g, '').trim(); if (a.length < 4 || b.length < 4) return false; const [s, l] = a.length < b.length ? [a, b] : [b, a]; return a === b || (l.includes(s) && s.length / l.length >= .75); };
+const atco = st => (String(st?.stopId || '').match(/(490[0-9A-Z]+)$/) || [])[1];
+const tubeId = name => nn(name).replace(/ line$/, '').replace(/ /g, '-');
+// 안내문에서 우회 경로·안 서는 정류장·대신 쓸 정류장을 뽑는다 (영어 원문은 그대로 보여 준다)
+function parseDis(t) {
+  const g = re => (t.match(re) || [])[1]?.trim();
+  const list = x => x ? x.split(/,| and /i).map(y => y.replace(/\([^)]*\)/g, '').trim()).filter(Boolean) : [];
+  return { via: g(/diverted[^.]*?\bvia ([^.]+)/i), not: list(g(/not serving (?:the )?stops?:? ([^.]+)/i)), range: (t.match(/stops? not served (?:from|between) (.+?) (?:to|and) (.+?)(?:\.|$)/i) || []).slice(1, 3),
+    use: g(/\b(use (?:the )?(?:previous|next|nearby|alternative|temporary)[^.]*)/i), cut: g(/(?:curtailed to|terminating at|turned at|terminate at) '?([^'.]+)'?/i), towards: g(/towards ([A-Z][\w &']+?)(?: is| are|,|\.|$)/) };
+}
+let stopDis = null;
+async function annotateDis(list) {
+  if (!list?.length || !inLondon(plans?.o)) return;
+  const legs = list.flatMap(i => i.transit).filter(l => !l.disDone);
+  if (!legs.length) return;
+  stopDis ??= tflGet('StopPoint/Mode/bus/Disruption', 600000).then(a => new Map((a || []).filter(d => /closure|closed/i.test(d.type + d.description)).map(d => [d.atcoCode, d])));
+  const rail = tflGet('Line/Mode/tube,elizabeth-line,dlr,overground,tram/Status');
+  const closedStops = await stopDis, railSt = await rail;
+  await Promise.all(legs.map(async l => {
+    l.disDone = true;
+    if (l.k !== 'bus') {
+      const st = (railSt || []).find(x => x.id === tubeId(l.name) || nn(x.name) === nn(l.name));
+      const bad = st?.lineStatuses?.filter(s => s.statusSeverity !== 10) || [];
+      if (bad.length) l.dis = { kind: 'rail', title: bad.map(s => s.statusSeverityDescription).join(' · '), texts: bad.map(s => s.reason).filter(Boolean) };
+      return;
+    }
+    const ds = (await tflGet('Line/' + encodeURIComponent(nn(l.name).replace(/ /g, '')) + '/Disruption')) || [];
+    const stops = [l.from, ...(l.intermediateStops || []), l.to];
+    const closed = new Set(stops.map((st, i) => closedStops?.has(atco(st)) ? i : -1).filter(i => i >= 0));
+    const texts = [], vias = [], uses = [];
+    let other = false;
+    for (const d of ds) {
+      const t = d.description || ''; if (!t) continue;
+      const P = parseDis(t);
+      // 다른 방향 공지면 정류장 계산에는 쓰지 않는다
+      const tw = nn(P.towards), hs = nn(l.headsign), wrongWay = tw && hs && !hs.includes(tw) && !tw.includes(hs) && !tw.split(' ').some(w => w.length > 3 && hs.split(' ').includes(w));
+      texts.push(t); if (wrongWay) { other = true; continue; }
+      if (P.via) vias.push(P.via); if (P.use) uses.push(P.use);
+      stops.forEach((st, i) => { if (P.not.some(n => sameStop(n, st.name))) closed.add(i); });
+      if (P.range.length === 2) { const a = stops.findIndex(st => sameStop(P.range[0], st.name)), b = stops.findIndex(st => sameStop(P.range[1], st.name));
+        if (a >= 0 || b >= 0) for (let i = Math.max(0, Math.min(a < 0 ? b : a, b < 0 ? a : b)); i <= Math.max(a, b); i++) closed.add(i); }
+      if (P.cut) { const c = stops.findIndex(st => sameStop(P.cut, st.name)); if (c >= 0) for (let i = c + 1; i < stops.length; i++) closed.add(i); }
+    }
+    (l.intermediateStops || []).forEach((st, j) => { st.closed = closed.has(j + 1); });
+    const last = stops.length - 1;
+    let alt = null;
+    if (closed.has(last)) for (let i = last - 1; i > 0; i--) if (!closed.has(i)) { alt = { name: stops[i].name, along: l.stopAlong[i - 1], walkM: hav([stops[i].lat, stops[i].lon], [l.to.lat, l.to.lon]) }; break; }
+    if (closed.size || texts.length) l.dis = { kind: 'bus', title: closed.size ? `우회 운행 · 이 구간 ${closed.size}곳 안 섬` : other ? '반대 방향 우회 공지' : '운행 공지', texts, vias, uses, closedNames: [...closed].sort((a, b) => a - b).map(i => stops[i].name), boardClosed: closed.has(0), alt, other: other && !closed.size };
+  }));
+}
+// 열린(서는) 정류장만 세서 내릴 곳까지 몇 정거장 남았나
+const target = l => l.dis?.alt ? l.dis.alt.along : l.d1;
+const offName = l => l.dis?.alt ? l.dis.alt.name : l.to.name;
+const stopsLeft = (l, along) => (l.intermediateStops || []).filter((st, j) => !st.closed && l.stopAlong[j] > along + 30 && l.stopAlong[j] < target(l) - 30).length + 1;
+function disBox(l) {
+  const d = l.dis; if (!d) return '';
+  const tfl = l.k === 'bus' ? `https://tfl.gov.uk/bus/route/${encodeURIComponent(nn(l.name).replace(/ /g, ''))}/` : 'https://tfl.gov.uk/tube-dlr-overground/status/';
+  return `<div class="dis${d.other ? ' mild' : ''}"><b>${ICON.warn}${esc(d.title)}</b>
+    ${d.vias?.length ? `<p><span>돌아가는 길</span>${d.vias.map(esc).join(' / ')}</p>` : ''}
+    ${d.closedNames?.length ? `<p><span>안 서는 곳</span>${d.closedNames.map(esc).join(', ')}</p>` : ''}
+    ${d.alt ? `<p class="alt"><span>여기서 내려요</span><b>${esc(d.alt.name)}</b> · 원래 내릴 ${esc(l.to.name)}까지 걸어서 ${dist(d.alt.walkM)}</p>` : d.closedNames?.length && l.dis.boardClosed ? '' : ''}
+    ${d.boardClosed ? `<p class="alt"><span>타는 곳</span>${esc(l.from.name)} 정류장이 닫혔어요. 바로 앞이나 다음 정류장에서 타요</p>` : ''}
+    ${d.uses?.length ? `<p><span>TfL 안내</span>${d.uses.map(esc).join(' / ')}</p>` : ''}
+    ${d.texts.length ? `<details><summary>TfL 원문 보기</summary>${d.texts.map(t => `<p>${esc(t)}</p>`).join('')}</details>` : ''}
+    <a class="btn small" href="${tfl}" target="_blank" rel="noopener">${ICON.map}TfL에서 노선 보기</a></div>`;
+}
+
+// ---------- 다녀온 기록: 어디서 출발해 어떻게 갔는지 ----------
+function saveTrip() {
+  if (!live || live.saved || !S.to) return; live.saved = true;
+  const it = live.it;
+  const rec = { at: Date.now(), from: live.fromP, to: plain(S.to), dur: Math.max(60000, Date.now() - live.t0), plan: it.e - it.s,
+    legs: it.legs.map(l => l.walk ? { w: Math.max(1, Math.round((l.e - l.s) / 60000)) } : { k: l.k, name: l.name, color: l.color, a: l.from.name, b: offName(l), n: (l.intermediateStops || []).length + 1 }) };
+  S.trips = [rec, ...(S.trips || [])].slice(0, 100); save();
+}
+const tripsTo = p => p ? (S.trips || []).filter(t => hav([t.to.lat, t.to.lon], [p.lat, p.lon]) < 120) : [];
+const dday = t => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', weekday: 'short' }).format(t);
+function tripRow(t, withTo) {
+  const chips = t.legs.map(l => l.w ? `<span class="walkchip">${ICON.walk}${l.w}</span>` : `<span class="line" style="background:${l.color};color:${textOn(l.color)}">${ICON[l.k] || ICON.subway}${esc(l.name)}</span>`).join('<span class="sep">›</span>');
+  return `<details class="trip"><summary><span class="tt"><b>${dday(t.at)} ${hm(t.at)}${withTo ? ' · ' + esc(t.to.name) : ''}</b><span>${esc(t.from?.name || '출발한 곳')}에서 출발 · ${dur(t.dur)}</span></span><span class="legs">${chips}</span></summary>
+    <ol>${t.legs.map(l => l.w ? `<li>${ICON.walk}도보 ${l.w}분</li>` : `<li>${ICON[l.k] || ICON.subway}<b>${esc(l.name)}</b> ${esc(l.a)} 승차 → ${esc(l.b)} 하차 · ${l.n}정거장</li>`).join('')}</ol>
+    <div class="btn-row"><button class="btn small" data-pick-to="${enc(t.to)}">${ICON.go}다시 이곳으로 길찾기</button></div></details>`;
+}
+function pastTrips(p, title) {
+  const ts = tripsTo(p); if (!ts.length) return '';
+  return `<div class="past"><b>${ICON.hist}${title || '지난번 이곳에 갈 때'} <small>${ts.length}번 다녀옴</small></b>${ts.slice(0, 3).map(t => tripRow(t)).join('')}</div>`;
 }
 
 // ---------- 실시간 이동 ----------
 function startLive() {
   const it = current(); if (!it) return;
-  live = { it, last: 0, fired: new Set(), banner: null }; follow = true; $('#locBtn').classList.add('on');
+  const o = origin();
+  live = { it, last: 0, fired: new Set(), banner: null, t0: Date.now(), fromP: o ? { name: S.from.type === 'here' ? '출발한 곳' : S.from.name, lat: +o.lat.toFixed(5), lon: +o.lon.toFixed(5) } : null }; follow = true;
+  const lv = live;
+  if (o && S.from.type === 'here') fetch(`${PHOTON}reverse?lat=${o.lat}&lon=${o.lon}&limit=1`).then(r => r.json()).then(j => { const f = j.features?.[0]; if (f && lv.fromP) lv.fromP.name = fromPhoton(f).name || lv.fromP.name; }).catch(() => {}); $('#locBtn').classList.add('on');
   primeAlerts();
   if (!here) toast('위치를 기다리는 중이에요');
   setSheet('mini'); render(); updateLive();
   if (here) map.setView([here.lat, here.lon], 16);
 }
-function stopLive() { live = null; follow = false; $('#locBtn').classList.remove('on'); $('#live').hidden = true; setSheet('half'); render(); fitRoute(); }
+function stopLive() { if (live && here) { const st = liveState(); if (!st.wait && (st.pct >= 70 || st.endDist < 150)) saveTrip(); } live = null; follow = false; $('#locBtn').classList.remove('on'); $('#live').hidden = true; setSheet('half'); render(); fitRoute(); }
 function liveState() {
   const it = live.it, now = Date.now();
   if (!here) return { wait: true };
@@ -401,7 +513,7 @@ function updateLive() {
   const bn = live.banner && live.banner.until > now ? `<div class="alertbar" role="alert">${ICON.bell}<b>${esc(live.banner.title)}</b></div>` : '';
   const leg = it.legs[idx];
   let big = '', txt = '', sub = '', link = '';
-  if (endDist < 40) { big = '도착'; txt = esc(S.to.name) + '에 도착했어요'; }
+  if (endDist < 40) { big = '도착'; txt = esc(S.to.name) + '에 도착했어요'; saveTrip(); }
   else if (leg.walk) {
     const nxt = it.legs.slice(idx + 1).find(l => !l.walk);
     const wm = off ? hav([here.lat, here.lon], nxt ? nxt.pts[0] : [S.to.lat, S.to.lon]) : Math.max(0, leg.d1 - along);
@@ -414,11 +526,18 @@ function updateLive() {
       link = `<a class="btn" href="${gWalk(nxt.pts[0])}" target="_blank" rel="noopener">${ICON.walk}길안내</a>`;
     } else { txt = `<b>${esc(S.to.name)}</b>까지 도보 ${r ? '약 ' : ''}${wmin}분`; link = `<a class="btn" href="${gWalk([S.to.lat, S.to.lon])}" target="_blank" rel="noopener">${ICON.walk}길안내</a>`; }
   } else {
-    const leftStops = (leg.stopAlong || []).filter(a => a > along + 30).length + 1;
-    const nx = stopMarks.find(s => s.leg === leg && s.along > along + 30);
+    const leftStops = stopsLeft(leg, along), T = target(leg);
+    const nx = stopMarks.find(s => s.leg === leg && !s.st.closed && s.along > along + 30);
+    if (leg.dis?.alt && along > T + 60) {
+      // 우회로 일찍 내린 뒤: 원래 내릴 정류장 쪽으로 걸어간다
+      const wm = hav([here.lat, here.lon], [leg.to.lat, leg.to.lon]);
+      big = dist(wm, r); txt = `<b>${esc(leg.to.name)}</b> 쪽으로 걸어가요`; sub = '우회 운행이라 한 정거장 먼저 내렸어요';
+      link = `<a class="btn" href="${gWalk([leg.to.lat, leg.to.lon])}" target="_blank" rel="noopener">${ICON.walk}길안내</a>`;
+    } else {
     big = leftStops + '정거장';
-    txt = `${lineBadge(leg, true)} <b>${esc(leg.to.name)}</b>에서 하차`;
-    sub = `${leftStops > 1 && nx ? `다음 정류장 <b style="display:inline">${esc(nx.name)}</b> · ` : leftStops === 1 ? `<b style="color:var(--pin)">${leg.d1 - along <= 150 ? '지금 내려요' : '다음에 내려요'}</b> · ` : ''}${hm(leg.e)} 도착 예정 · ${mins(leg.e - now)}분 남음`;
+    txt = `${lineBadge(leg, true)} <b>${esc(offName(leg))}</b>에서 하차${leg.dis?.alt ? ` <span class="s" style="color:var(--pin)">${ICON.warn.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} 우회 운행 · 원래 정류장 ${esc(leg.to.name)}에 안 서요</span>` : ''}`;
+    sub = `${leftStops > 1 && nx ? `다음 정류장 <b style="display:inline">${esc(nx.name)}</b> · ` : leftStops === 1 ? `<b style="color:var(--pin)">${T - along <= 150 ? '지금 내려요' : '다음에 내려요'}</b> · ` : ''}${hm(leg.e)} 도착 예정 · ${mins(leg.e - now)}분 남음`;
+    }
   }
   box.innerHTML = `<div class="head"><span class="pct">${pct}%</span><span class="left">${dist(leftM, r)} 남음 · ${hm(it.e)} 도착</span><button class="icon-btn bellbtn" data-act="alerts" aria-pressed="${S.alerts}" aria-label="내릴 곳 알림 ${S.alerts ? '켜짐' : '꺼짐'}">${S.alerts ? ICON.bell : ICON.belloff}</button><button class="stop" data-act="stop">안내 끝</button></div>${bn}
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="목적지까지 진행"><i style="width:${pct}%"></i></div>
@@ -460,6 +579,7 @@ function card(it, tag) {
   return `<button class="route" data-key="${esc(it.key)}" aria-current="${it.key === selKey}">
     <div class="top"><span class="min">${dur(total).replace(/(\d+)분$/, '$1<small>분</small>')}</span><span class="when">${hm(it.s)} – ${hm(it.e)}</span>${tag ? `<span class="tag">${tag}</span>` : star ? '<span class="tag">★ 내 노선</span>' : ''}</div>
     <div class="legs">${parts.join('<span class="sep">›</span>')}</div>
+    ${it.transit.some(l => l.dis && !l.dis.other) ? `<div class="diswarn">${ICON.warn}${it.transit.filter(l => l.dis && !l.dis.other).map(l => esc(l.name) + ' ' + esc(l.dis.alt ? '우회 · ' + l.dis.alt.name + '에서 하차' : l.dis.title)).join(' · ')}</div>` : ''}
     <div class="meta">${dep <= 0 ? '지금 출발' : dep + '분 후 출발'} · ${it.transit.length ? '환승 ' + it.x + '회' : '걸어서만'} · 걷기 ${dist(it.walkM)}${fareTxt(it) ? ' · ' + fareTxt(it) : ''}</div>
   </button>`;
 }
@@ -481,7 +601,8 @@ function detail(it) {
       <b>${lineBadge(l, true)} ${l.headsign ? esc(l.headsign) + ' 방면' : ''}</b>
       <span class="sub">${hm(l.s)} <b style="display:inline">${esc(l.from.name)}</b> 승차${l.realTime ? ' · 실시간' : ''}${l.s > now ? ` · ${mins(l.s - now)}분 후` : ''}</span>
       <span class="sub">${n}정거장 · ${dur(l.e - l.s)} · ${hm(l.e)} ${esc(l.to.name)} 하차</span>
-      ${n > 1 ? `<details class="stops"><summary>지나가는 정류장 ${n - 1}곳</summary><ol>${l.intermediateStops.map(st => `<li><span>${st.arrival ? hm(Date.parse(st.arrival)) : ''}</span>${esc(st.name)}</li>`).join('')}</ol></details>` : ''}
+      ${disBox(l)}
+      ${n > 1 ? `<details class="stops"><summary>지나가는 정류장 ${n - 1}곳</summary><ol>${l.intermediateStops.map(st => `<li${st.closed ? ' class="closed"' : ''}><span>${st.arrival ? hm(Date.parse(st.arrival)) : ''}</span>${esc(st.name)}${st.closed ? ' · 안 섬' : ''}</li>`).join('')}</ol></details>` : ''}
       <div class="act"><button class="btn small" data-star="${esc(l.name)}" aria-pressed="${isStar(l)}">${isStar(l) ? '★ 내 노선' : '☆ 내 노선에 담기'}</button></div></div></li>`;
   }
   return `<div class="detail">
@@ -492,7 +613,7 @@ function detail(it) {
     <div class="btn-row"><button class="btn go" data-act="live">${ICON.go}출발하기</button>
       <a class="btn" href="${plans?.korea ? kakao() : gTransit()}" target="_blank" rel="noopener">${ICON.map}${plans?.korea ? '카카오맵' : 'Google 지도'}</a></div>
     <ol class="steps">${steps}<li class="step end"><span class="ic">${ICON.pin}</span><div><b>${esc(S.to.name)}</b><span class="sub">${hm(it.e)} 도착</span></div></li></ol>
-    ${loveCard(S.to)}${memoCard(S.to)}
+    ${pastTrips(S.to)}${loveCard(S.to)}${memoCard(S.to)}
     <div class="btn-row"><button class="btn" data-food="to">${ICON.cafe}도착지 근처 카페·식당</button></div>
   </div>`;
 }
@@ -658,12 +779,18 @@ function openLove(p) {
     <label class="fld"><span>${ICON.clock}다녀온 날</span><input id="lvDay" type="date" value="${esc(v.day || '')}"></label>
     <label class="check"><input type="checkbox" id="lvHeart"${v.heart || !loveOf(p) ? ' checked' : ''}> ${ICON.heart} 하트 장소에 담기</label>
     <div class="btn-row"><button class="btn primary" data-savelove="${enc(plain(p))}">저장</button>${loveOf(p) ? `<button class="btn" data-dellove="${enc(plain(p))}">지우기</button>` : ''}<button class="btn" data-pick-to="${enc(plain(p))}">${ICON.go}길찾기</button></div>
-    <p class="note">이 기기에만 저장돼요. 다른 사람에게 보이지 않아요.</p></div>`);
+    <p class="note">이 기기에만 저장돼요. 다른 사람에게 보이지 않아요.</p></div>${pastTrips(p, '다녀온 기록')}`);
 }
 let lovesTab = 'all';
 function openLoves() {
   const all = Object.values(S.loves).filter(v => lovesTab === 'all' || (lovesTab === 'review' ? v.rate || v.review : v.kind === lovesTab)).sort((a, b) => (b.rate || 0) - (a.rate || 0) || b.at - a.at);
-  const tabs = [['all', '전체'], ['cafe', '카페'], ['restaurant', '식당'], ['review', '리뷰 쓴 곳']];
+  const tabs = [['all', '전체'], ['cafe', '카페'], ['restaurant', '식당'], ['review', '리뷰'], ['trips', '다녀온 길']];
+  if (lovesTab === 'trips') {
+    const ts = S.trips || [];
+    openTool('하트 장소', `<div class="seg">${tabs.map(([k, n]) => `<button data-lovetab="${k}" aria-pressed="${lovesTab === k}">${n}</button>`).join('')}</div>
+      <div class="past" style="background:none;padding:0">${ts.length ? ts.map(t => tripRow(t, true)).join('') : `<div class="empty">${MASCOT(false)}<div class="say">아직 다녀온 기록이 없어요</div><div class="note">출발하기로 안내를 받아 도착하면 여기 남아요</div></div>`}</div>`);
+    return;
+  }
   openTool('하트 장소', `<div class="seg">${tabs.map(([k, n]) => `<button data-lovetab="${k}" aria-pressed="${lovesTab === k}">${n}</button>`).join('')}</div>
     <div class="btn-row"><button class="btn primary" data-setplace="love">${ICON.plus}장소 찾아서 하트·리뷰</button></div>
     <div class="spots">${all.length ? all.map(v => `<div class="spot"><button class="spot-main" data-love="${enc(v.p)}"><span class="pi">${ICON[v.kind === 'restaurant' ? 'food' : v.kind === 'cafe' ? 'cafe' : 'pin']}</span>
