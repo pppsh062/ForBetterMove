@@ -364,3 +364,22 @@ body,button,input,textarea,select{font-family:var(--font,"Nanum Pen Script"),"Ap
 .whenbar span b{color:var(--ink)}
 .fontpick,.fontpick small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .route .top{flex-wrap:wrap;row-gap:4px}
+/* 가볼 곳 · 장소 정보 */
+.icon-btn.want.on,.btn.want.on{color:var(--accent)}
+.icon-btn.want.on svg,.btn.want.on svg{fill:currentColor}
+.lovepin.want{background:var(--accent);color:var(--accent-ink)}
+.ginfo .g-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;color:var(--gray);font-size:14px}
+.ginfo .g-rate{font-family:var(--cute);font-size:30px;color:#D18B00}
+.ginfo h3{display:flex;align-items:center;gap:6px}
+.ginfo h3 svg{width:18px;height:18px}
+.dishes{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.dishes li{display:flex;align-items:center;gap:10px}
+.dishes li b{flex:1}
+.dishes li>span:last-child{color:var(--gray);font-size:13px}
+.grev{border-top:1.5px dashed var(--line);padding:8px 0}
+.grev summary{list-style:none;cursor:pointer}
+.grev summary::-webkit-details-marker{display:none}
+.grev summary b{color:#D18B00}
+.grev summary span{color:var(--gray);font-size:13px}
+.grev p{margin:4px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.grev[open] p{-webkit-line-clamp:unset;display:block}

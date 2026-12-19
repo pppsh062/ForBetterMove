@@ -57,6 +57,8 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
   tour: '<svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="9" r="2.2"/><circle cx="8" cy="19" r="2.2"/><path d="M7.2 6.5l9.6 2M17.4 10.6l-7.8 6.8"/></svg>',
   people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.2c3 .1 6 2 6 5.8"/></svg>',
+  bookmark: '<svg viewBox="0 0 24 24"><path d="M6 3.5h12V21l-6-4.2L6 21z"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>',
 };
 
@@ -163,6 +165,7 @@ function drawEnds() {
   if (S.to) destMarker = L.marker([S.to.lat, S.to.lon], { icon: L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [34, 34] }), title: S.to.name }).addTo(map);
   viaMarkers.forEach(m => m.remove()); viaMarkers = S.via.map(v => L.marker([v.lat, v.lon], { icon: L.divIcon({ className: '', html: '<div class="viapin"></div>', iconSize: [22, 22] }), title: '경유 ' + v.name }).addTo(map));
   loveLayer.clearLayers();
+  for (const v of Object.values(S.loves || {})) if (v.want && !v.heart) L.marker([v.p.lat, v.p.lon], { icon: L.divIcon({ className: '', html: `<div class="lovepin want">${ICON.bookmark}</div>`, iconSize: [26, 26] }), title: '가볼 곳 · ' + v.p.name }).on('click', () => openPlace(v.p)).addTo(loveLayer);
   for (const v of Object.values(S.loves || {})) if (v.heart) L.marker([v.p.lat, v.p.lon], { icon: L.divIcon({ className: '', html: `<div class="lovepin">${ICON.heart}</div>`, iconSize: [26, 26] }), title: '♥ ' + v.p.name }).on('click', () => openLove(v.p)).addTo(loveLayer);
   if (S.from.type !== 'here') originMarker = L.marker([S.from.lat, S.from.lon], { icon: L.divIcon({ className: '', html: '<div class="origin"></div>', iconSize: [18, 18] }), title: S.from.name }).addTo(map);
 }
@@ -607,7 +610,7 @@ function renderTrip() {
 }
 // 귀여운 버스 그림 (빈 화면과 기다리는 동안)
 const MASCOT = (bob, label) => `<svg class="mascot${bob ? ' bob' : ''}" viewBox="0 0 92 72" role="img" aria-label="${label || '버스'}"><g stroke="none"><rect x="6" y="6" width="80" height="52" rx="16" fill="currentColor"/><rect x="16" y="14" width="60" height="18" rx="7" fill="#fff" opacity=".92"/><circle cx="34" cy="42" r="3.4" fill="#23262F"/><circle cx="58" cy="42" r="3.4" fill="#23262F"/><circle cx="25" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="67" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="26" cy="61" r="7.5" fill="#23262F"/><circle cx="66" cy="61" r="7.5" fill="#23262F"/><circle cx="26" cy="61" r="2.6" fill="#fff"/><circle cx="66" cy="61" r="2.6" fill="#fff"/></g><path d="M41 47q5 4.5 10 0" stroke="#23262F" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`;
-const TOOLS = () => `<div class="tools"><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트 장소<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
+const TOOLS = () => `<div class="tools"><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트·가볼 곳<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
 function card(it, tag) {
   const total = it.e - it.s, now = Date.now();
   const parts = []; it.legs.forEach((l, i) => {
@@ -655,7 +658,7 @@ function detail(it) {
     <div class="btn-row"><button class="btn go" data-act="live">${ICON.go}출발하기</button>
       <a class="btn" href="${plans?.korea ? kakao() : gTransit()}" target="_blank" rel="noopener">${ICON.map}${plans?.korea ? '카카오맵' : 'Google 지도'}</a></div>
     <ol class="steps">${steps}<li class="step end"><span class="ic">${ICON.pin}</span><div><b>${esc(S.to.name)}</b><span class="sub">${hm(it.e)} 도착</span></div></li></ol>
-    ${pastTrips(S.to)}${loveCard(S.to)}${memoCard(S.to)}
+    ${pastTrips(S.to)}<div class="btn-row">${wantBtn(S.to, true)}<button class="btn" data-place="${enc(plain(S.to))}">${ICON.info}평점·리뷰·메뉴</button></div>${loveCard(S.to)}${memoCard(S.to)}
     <div class="btn-row"><button class="btn" data-food="to">${ICON.cafe}도착지 근처 카페·식당</button></div>
   </div>`;
 }
@@ -783,7 +786,7 @@ const isFav = p => S.favs.some(f => Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f
 const enc = p => esc(JSON.stringify(p));
 function placeRow(p, icon, noStar) {
   return `<div class="place"><button class="place" style="padding:0;min-height:0;flex:1" data-pick="${enc(p)}"><span class="pi">${ICON[icon]}</span><span class="pt"><b>${esc(p.name)}</b><span>${esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4)))}</span></span></button>
-    ${noStar ? '' : `<button class="star ${isFav(p) ? 'on' : ''}" data-fav="${enc(p)}" aria-label="${isFav(p) ? '즐겨찾기에서 빼기' : '즐겨찾기에 추가'}">${ICON.star}</button>`}</div>`;
+    ${noStar ? '' : `<button class="icon-btn" data-place="${enc(plain(p))}" aria-label="${esc(p.name)} 평점·리뷰·메뉴 보기">${ICON.info}</button>${wantBtn(p)}<button class="star ${isFav(p) ? 'on' : ''}" data-fav="${enc(p)}" aria-label="${isFav(p) ? '즐겨찾기에서 빼기' : '즐겨찾기에 추가'}">${ICON.star}</button>`}</div>`;
 }
 function savedList() {
   let h = '';
@@ -878,9 +881,62 @@ const loveOf = p => p ? S.loves[nkey(p)] : null;
 const plain = p => ({ name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon });
 const starsTxt = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 const heartBtn = (p, kind) => { const on = !!loveOf(p)?.heart; return `<button class="icon-btn heart${on ? ' on' : ''}" data-heart="${enc({ ...plain(p), kind })}" aria-pressed="${on}" aria-label="${esc(p.name)} 하트">${ICON.heart}</button>`; };
+// 나중에 가고 싶은 곳 (가볼 곳)
+const wantBtn = (p, big) => { const on = !!loveOf(p)?.want; return big ? `<button class="btn want${on ? ' on' : ''}" data-want="${enc({ ...plain(p), kind: p.kind })}" aria-pressed="${on}">${ICON.bookmark}${on ? '가볼 곳에 담음' : '가볼 곳에 담기'}</button>`
+  : `<button class="icon-btn want${on ? ' on' : ''}" data-want="${enc({ ...plain(p), kind: p.kind })}" aria-pressed="${on}" aria-label="${esc(p.name)} 나중에 가볼 곳">${ICON.bookmark}</button>`; };
+// ---------- 장소 정보: Google 평점·리뷰, 리뷰에 많이 나온 메뉴 ----------
+const DISHES = [['flat white', '플랫화이트'], ['latte', '라테'], ['cappuccino', '카푸치노'], ['espresso', '에스프레소'], ['americano', '아메리카노'], ['cortado', '코르타도'], ['mocha', '모카'], ['matcha', '말차'], ['chai', '차이'], ['hot chocolate', '핫초코'], ['cold brew', '콜드브루'], ['croissant', '크루아상'], ['pain au chocolat', '뺑오쇼콜라'], ['cinnamon bun', '시나몬번'], ['cinnamon roll', '시나몬롤'], ['banana bread', '바나나브레드'], ['cheesecake', '치즈케이크'], ['carrot cake', '당근케이크'], ['brownie', '브라우니'], ['cookie', '쿠키'], ['scone', '스콘'], ['cake', '케이크'], ['pastries', '페이스트리'], ['pastry', '페이스트리'], ['sourdough', '사워도우'], ['bagel', '베이글'], ['toastie', '토스티'], ['sandwich', '샌드위치'], ['avocado toast', '아보카도 토스트'], ['eggs benedict', '에그 베네딕트'], ['shakshuka', '샥슈카'], ['pancake', '팬케이크'], ['waffle', '와플'], ['full english', '잉글리시 브렉퍼스트'], ['breakfast', '아침 메뉴'], ['brunch', '브런치'], ['burger', '버거'], ['fries', '감자튀김'], ['fish and chips', '피시앤칩스'], ['fish & chips', '피시앤칩스'], ['pizza', '피자'], ['margherita', '마르게리타'], ['pasta', '파스타'], ['carbonara', '카르보나라'], ['lasagne', '라자냐'], ['risotto', '리소토'], ['gnocchi', '뇨키'], ['steak', '스테이크'], ['sunday roast', '선데이 로스트'], ['roast', '로스트'], ['pie', '파이'], ['curry', '커리'], ['biryani', '비리야니'], ['naan', '난'], ['butter chicken', '버터치킨'], ['dumplings', '만두'], ['dim sum', '딤섬'], ['bao', '바오'], ['ramen', '라멘'], ['udon', '우동'], ['sushi', '스시'], ['sashimi', '사시미'], ['katsu', '카츠'], ['bibimbap', '비빔밥'], ['korean fried chicken', '한국식 치킨'], ['fried chicken', '프라이드치킨'], ['wings', '윙'], ['tacos', '타코'], ['burrito', '부리토'], ['falafel', '팔라펠'], ['kebab', '케밥'], ['shawarma', '샤와르마'], ['hummus', '후무스'], ['salad', '샐러드'], ['soup', '수프'], ['pho', '쌀국수'], ['pad thai', '팟타이'], ['noodles', '국수'], ['gelato', '젤라토'], ['ice cream', '아이스크림'], ['tiramisu', '티라미수'], ['doughnut', '도넛'], ['donut', '도넛'], ['churros', '추로스'], ['ribs', '립'], ['lobster', '랍스터'], ['oysters', '굴'], ['mussels', '홍합'], ['prawns', '새우'], ['calamari', '오징어튀김'], ['tapas', '타파스'], ['paella', '파에야'], ['bubble tea', '버블티'], ['smoothie', '스무디'], ['cocktail', '칵테일'], ['wine', '와인'], ['beer', '맥주']];
+function topDishes(revs) {
+  const cnt = new Map();
+  for (const r of revs) {
+    let t = ' ' + String(r.text?.text || r.originalText?.text || '').toLowerCase() + ' ';
+    const seen = new Set();
+    for (const [en, ko] of DISHES) { if (seen.has(ko)) continue; if (t.includes(en) || t.includes(ko)) { seen.add(ko); cnt.set(ko, (cnt.get(ko) || 0) + 1); t = t.split(en).join(' '); } }
+  }
+  return [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 5);
+}
+const gPlaceCache = new Map();
+let placeId = 0;
+function openPlace(p) {
+  p = { ...plain(p), kind: p.kind }; const id = ++placeId;
+  $('#search').hidden = true;
+  openTool('장소 정보', `<div class="set-sec"><h3>${esc(p.name)}</h3>${p.addr ? `<p class="note" style="margin:-6px 0 10px">${esc(p.addr)}</p>` : ''}
+    <div class="btn-row">${wantBtn(p, true)}${heartBtn(p, p.kind)}<button class="btn primary" data-pick-to="${enc(plain(p))}">${ICON.go}길찾기</button></div></div>
+    <div id="gInfo">${S.gkey ? `<div class="empty">${MASCOT(true)}<div class="say">Google 평점과 리뷰를 받는 중…</div></div>` : gNoKey(p)}</div>
+    ${loveCard(p)}${pastTrips(p, '다녀온 기록')}`);
+  if (S.gkey) loadPlace(p, id);
+}
+const gMenuQ = p => `https://www.google.com/search?q=${encodeURIComponent(p.name + ' ' + (p.addr || '').split(',').slice(-2).join(' ') + ' menu best dishes')}`;
+const gNoKey = p => `<div class="set-sec"><h3>${ICON.star} Google 평점·리뷰</h3><p class="note">Google 지도에서 이 장소의 평점, 리뷰, 메뉴 사진을 열어 볼 수 있어요.</p>
+  <div class="btn-row"><a class="btn primary" href="${gSearch(p)}" target="_blank" rel="noopener">${ICON.map}평점·리뷰 보기</a><a class="btn" href="${gMenuQ(p)}" target="_blank" rel="noopener">${ICON.food}인기 메뉴 찾아보기</a></div>
+  <p class="note">설정에 Google Places API 키를 넣으면 앱 안에서 평점, 최근 리뷰, 리뷰에 많이 나온 메뉴 TOP 5를 바로 보여 줘요.</p></div>`;
+async function loadPlace(p, id) {
+  const box = () => id === placeId ? $('#gInfo') : null, k = nkey(p);
+  let g = gPlaceCache.get(k);
+  if (!g) {
+    try {
+      const r = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': S.gkey, 'X-Goog-FieldMask': 'places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.reviews,places.priceLevel,places.primaryTypeDisplayName,places.currentOpeningHours.openNow,places.editorialSummary,places.location' },
+        body: JSON.stringify({ textQuery: p.name, maxResultCount: 1, languageCode: 'ko', locationBias: { circle: { center: { latitude: p.lat, longitude: p.lon }, radius: 300 } } }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || 'HTTP ' + r.status);
+      g = j.places?.[0] || null;
+      if (g?.location && hav([p.lat, p.lon], [g.location.latitude, g.location.longitude]) > 600) g = null; // 이름만 같은 먼 곳
+      gPlaceCache.set(k, g);
+    } catch (e) { const b = box(); if (b) b.innerHTML = `<div class="set-sec"><p class="note">Google에서 받지 못했어요: ${esc(e.message || e)}</p></div>` + gNoKey(p); return; }
+  }
+  const b = box(); if (!b) return;
+  if (!g) { b.innerHTML = `<div class="set-sec"><p class="note">Google 지도에서 이 장소를 찾지 못했어요.</p></div>` + gNoKey(p); return; }
+  const revs = g.reviews || [], dishes = topDishes(revs), price = { PRICE_LEVEL_INEXPENSIVE: '£', PRICE_LEVEL_MODERATE: '££', PRICE_LEVEL_EXPENSIVE: '£££', PRICE_LEVEL_VERY_EXPENSIVE: '££££' }[g.priceLevel];
+  b.innerHTML = `<div class="set-sec ginfo"><div class="g-head"><span class="g-rate">★ ${g.rating ? g.rating.toFixed(1) : '–'}</span><span>${g.userRatingCount ? `리뷰 ${g.userRatingCount.toLocaleString()}개` : '리뷰 없음'}${[g.primaryTypeDisplayName?.text, price, g.currentOpeningHours ? (g.currentOpeningHours.openNow ? '지금 영업 중' : '지금 문 닫음') : ''].filter(Boolean).map(x => ' · ' + esc(x)).join('')}</span></div>
+    ${g.editorialSummary?.text ? `<p class="note" style="margin:8px 0 0">${esc(g.editorialSummary.text)}</p>` : ''}
+    <h3 style="margin-top:14px">${ICON.food} 리뷰에 많이 나온 메뉴 TOP 5</h3>
+    ${dishes.length ? `<ol class="dishes">${dishes.map(([d, n], i) => `<li><span class="num">${i + 1}</span><b>${esc(d)}</b><span>리뷰 ${n}개에서 언급</span></li>`).join('')}</ol>` : '<p class="note">리뷰에서 메뉴 이름을 찾지 못했어요.</p>'}
+    <p class="note">Google이 주는 최근 리뷰 ${revs.length}개에서 센 거라 대략적인 순위예요. <a href="${gMenuQ(p)}" target="_blank" rel="noopener">인기 메뉴 더 찾아보기</a></p>
+    ${revs.length ? `<h3 style="margin-top:14px">${ICON.star} 최근 리뷰</h3>${revs.map(r => `<details class="grev"><summary><b>${'★'.repeat(r.rating || 0)}</b> ${esc(r.authorAttribution?.displayName || '')} <span>${esc(r.relativePublishTimeDescription || '')}</span><p>${esc(r.text?.text || r.originalText?.text || '')}</p></summary></details>`).join('')}` : ''}
+    <div class="btn-row"><a class="btn" href="${g.googleMapsUri || gSearch(p)}" target="_blank" rel="noopener">${ICON.map}Google 지도에서 리뷰 더 보기</a></div></div>`;
+}
 function setLove(p, patch) {
   const k = nkey(p), v = { p: plain(p), kind: p.kind || S.loves[k]?.kind || '', at: Date.now(), ...S.loves[k], ...patch };
-  if (v.heart || v.rate || v.review) S.loves[k] = v; else delete S.loves[k];
+  if (v.heart || v.want || v.rate || v.review) S.loves[k] = v; else delete S.loves[k];
   save(); drawEnds();
 }
 function loveCard(p) {
@@ -902,8 +958,8 @@ function openLove(p) {
 }
 let lovesTab = 'all';
 function openLoves() {
-  const all = Object.values(S.loves).filter(v => lovesTab === 'all' || (lovesTab === 'review' ? v.rate || v.review : v.kind === lovesTab)).sort((a, b) => (b.rate || 0) - (a.rate || 0) || b.at - a.at);
-  const tabs = [['all', '전체'], ['cafe', '카페'], ['restaurant', '식당'], ['review', '리뷰'], ['trips', '다녀온 길']];
+  const all = Object.values(S.loves).filter(v => lovesTab === 'all' || (lovesTab === 'want' ? v.want : lovesTab === 'review' ? v.rate || v.review : v.kind === lovesTab)).sort((a, b) => (b.rate || 0) - (a.rate || 0) || b.at - a.at);
+  const tabs = [['all', '전체'], ['want', '가볼 곳'], ['cafe', '카페'], ['restaurant', '식당'], ['review', '리뷰'], ['trips', '다녀온 길']];
   if (lovesTab === 'trips') {
     const ts = S.trips || [];
     openTool('하트 장소', `<div class="seg">${tabs.map(([k, n]) => `<button data-lovetab="${k}" aria-pressed="${lovesTab === k}">${n}</button>`).join('')}</div>
@@ -913,9 +969,9 @@ function openLoves() {
   openTool('하트 장소', `<div class="seg">${tabs.map(([k, n]) => `<button data-lovetab="${k}" aria-pressed="${lovesTab === k}">${n}</button>`).join('')}</div>
     <div class="btn-row"><button class="btn primary" data-setplace="love">${ICON.plus}장소 찾아서 하트·리뷰</button></div>
     <div class="spots">${all.length ? all.map(v => `<div class="spot"><button class="spot-main" data-love="${enc(v.p)}"><span class="pi">${ICON[v.kind === 'restaurant' ? 'food' : v.kind === 'cafe' ? 'cafe' : 'pin']}</span>
-      <span class="pt"><b>${esc(v.p.name)}</b><span>${[v.rate ? starsTxt(v.rate) : '', v.review ? v.review.replace(/\s+/g, ' ') : '리뷰 쓰기'].filter(Boolean).map(esc).join(' · ')}</span></span></button>
-      ${heartBtn(v.p, v.kind)}<button class="icon-btn" data-pick-to="${enc(v.p)}" aria-label="${esc(v.p.name)}로 길찾기">${ICON.go}</button></div>`).join('')
-    : `<div class="empty">${MASCOT(false)}<div class="say">아직 하트한 곳이 없어요</div><div class="note">카페·식당 목록에서 ♡를 누르면 여기 모여요</div></div>`}</div>`);
+      <span class="pt"><b>${esc(v.p.name)}</b><span>${[v.want ? '가볼 곳' : '', v.rate ? starsTxt(v.rate) : '', v.review ? v.review.replace(/\s+/g, ' ') : v.want ? '' : '리뷰 쓰기'].filter(Boolean).map(esc).join(' · ')}</span></span></button>
+      ${wantBtn({ ...v.p, kind: v.kind })}${heartBtn(v.p, v.kind)}<button class="icon-btn" data-pick-to="${enc(v.p)}" aria-label="${esc(v.p.name)}로 길찾기">${ICON.go}</button></div>`).join('')
+    : `<div class="empty">${MASCOT(false)}<div class="say">${lovesTab === 'want' ? '아직 가볼 곳이 없어요' : '아직 하트한 곳이 없어요'}</div><div class="note">${lovesTab === 'want' ? '검색 결과나 카페·식당 목록에서 책갈피를 누르면 여기 모여요' : '카페·식당 목록에서 ♡를 누르면 여기 모여요'}</div></div>`}</div>`);
 }
 
 // ---------- 친구와 중간에서 만나기 ----------
@@ -1117,7 +1173,7 @@ const gSearch = p => `https://www.google.com/maps/search/${encodeURIComponent(p.
 function foodRow(p) {
   return `<div class="spot"><button class="spot-main" data-pick-to="${enc({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon })}"><span class="pi">${ICON[food.kind === 'cafe' ? 'cafe' : 'food']}</span>
     <span class="pt"><b>${esc(p.name)}${p.isNew ? '<em class="new">NEW</em>' : ''}</b><span>${[loveOf(p)?.rate ? `내 별점 ${'★'.repeat(loveOf(p).rate)}` : '', p.rating ? `★ ${p.rating.toFixed(1)} (${p.n.toLocaleString()})` : '', p.cuisine, dist(p.d), p.isNew && p.born ? new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' }).format(p.born) + ' 지도에 등록' : ''].filter(Boolean).map(esc).join(' · ')}</span></span></button>
-    ${heartBtn({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon }, food.kind)}<a class="icon-btn" href="${p.url || gSearch(p)}" target="_blank" rel="noopener" aria-label="${esc(p.name)} Google 지도에서 평점 보기">${ICON.map}</a></div>`;
+    ${wantBtn({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon, kind: food.kind })}${heartBtn({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon }, food.kind)}<button class="icon-btn" data-place="${enc({ name: p.name, addr: p.addr, lat: p.lat, lon: p.lon, kind: food.kind })}" aria-label="${esc(p.name)} 평점·리뷰·메뉴 보기">${ICON.info}</button></div>`;
 }
 function renderFood() {
   const { c, kind, sort } = food, seg = (k, list) => `<div class="seg">${list.map(([v, n]) => `<button data-${k}="${v}" aria-pressed="${food[k === 'fkind' ? 'kind' : 'sort'] === v}">${n}</button>`).join('')}</div>`;
@@ -1134,7 +1190,7 @@ function renderFood() {
     let L = [...src];
     if (sort === 'near') L.sort((a, b) => a.d - b.d);
     if (sort === 'new') L = L.filter(p => p.isNew).sort((a, b) => b.born - a.born);
-    body = L.length ? L.slice(0, 40).map(foodRow).join('') + `<p class="note">${sort === 'new' ? 'OpenStreetMap 지도에 최근 1년 반 사이 처음 올라온 곳이에요. 실제 개업일과 다를 수 있어요. ' : ''}지도 아이콘을 누르면 Google 지도에서 평점과 리뷰를 볼 수 있어요.</p>`
+    body = L.length ? L.slice(0, 40).map(foodRow).join('') + `<p class="note">${sort === 'new' ? 'OpenStreetMap 지도에 최근 1년 반 사이 처음 올라온 곳이에요. 실제 개업일과 다를 수 있어요. ' : ''}ⓘ를 누르면 평점·리뷰·인기 메뉴를, 책갈피를 누르면 나중에 가볼 곳에 담아요.</p>`
       : `<div class="empty">${MASCOT(false)}<div class="say">${sort === 'new' ? '근처에 새로 생긴 곳이 아직 없어요' : '근처에서 찾지 못했어요'}</div></div>`;
   }
   openTool(kind === 'cafe' ? '근처 카페' : '근처 식당', `<p class="note" style="margin:0 2px 10px">${ICON.pin.replace('<svg', '<svg style="width:15px;height:15px;vertical-align:-3px"')} ${esc(c.name || '이 근처')} 주변 900 m</p>
@@ -1214,6 +1270,10 @@ document.addEventListener('click', e => {
   if (d.fsort) { food.sort = d.fsort; renderFood(); if (d.fsort === 'rating' && S.gkey && (!food.g || food.g.err)) loadGoogle(); return; }
   if (d.pickTo) { const p = JSON.parse(d.pickTo); $('#tool').hidden = true; setTo({ name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon }); return; }
   if (d.note) { $('#tool').hidden = true; openNote(JSON.parse(d.note)); return; }
+  if (d.want) { const p = JSON.parse(d.want), on = !loveOf(p)?.want; setLove(p, { want: on, ...(p.kind ? { kind: p.kind } : {}) });
+    document.querySelectorAll('[data-want]').forEach(b => { if (nkey(JSON.parse(b.dataset.want)) === nkey(p)) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (b.classList.contains('btn')) b.innerHTML = ICON.bookmark + (on ? '가볼 곳에 담음' : '가볼 곳에 담기'); } });
+    toast(on ? '나중에 가볼 곳에 담았어요' : '가볼 곳에서 뺐어요'); return; }
+  if (d.place) { openPlace(JSON.parse(d.place)); return; }
   if (d.heart) { const p = JSON.parse(d.heart), on = !loveOf(p)?.heart; setLove(p, { heart: on, ...(p.kind ? { kind: p.kind } : {}) });
     document.querySelectorAll('[data-heart]').forEach(b => { if (nkey(JSON.parse(b.dataset.heart)) === nkey(p)) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
     toast(on ? '하트 장소에 담았어요 ♥' : '하트를 뺐어요'); return; }
