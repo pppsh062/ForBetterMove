@@ -656,8 +656,8 @@ function renderFood() {
   let body = '';
   const src = sort === 'rating' && S.gkey ? food.g : food.osm;
   if (sort === 'rating' && !S.gkey) {
-    body = `<div class="set-sec" style="text-align:center">${MASCOT(false)}<h3 style="margin-top:6px">Google 평점 순으로 보기</h3><p class="note">Google 지도 앱에서 이 근처 ${kind === 'cafe' ? '카페' : '식당'}를 평점과 함께 바로 열어요.</p>
-      <div class="btn-row"><a class="btn primary" href="https://www.google.com/maps/search/${kind === 'cafe' ? 'cafes' : 'restaurants'}/@${c.lat},${c.lon},16z" target="_blank" rel="noopener">${ICON.map}Google 지도에서 열기</a></div>
+    body = `<div class="set-sec" style="text-align:center">${MASCOT(false)}<h3 style="margin-top:6px">평점 높은 ${kind === 'cafe' ? '카페' : '식당'}</h3><p class="note">Google 지도에서 이 근처의 평점 높은 ${kind === 'cafe' ? '카페' : '식당'}를 찾아 열어요.<br>열린 뒤 위쪽 <b>평점</b> 필터에서 <b>4.5 이상</b>을 고르면 그런 곳만 보여요.</p>
+      <div class="btn-row"><a class="btn primary" href="https://www.google.com/maps/search/${encodeURIComponent(kind === 'cafe' ? 'top rated cafes' : 'top rated restaurants')}/@${c.lat},${c.lon},16z" target="_blank" rel="noopener">${ICON.map}Google 지도에서 평점 높은 곳 보기</a></div>
       <p class="note">설정에 Google Places API 키를 넣으면 앱 안에서 평점 순 목록을 보여 줘요.</p></div>`;
   } else if (src === null || src === 'loading' || src === undefined) body = `<div class="empty">${MASCOT(true)}<div class="say">근처를 둘러보는 중…</div></div>`;
   else if (src === 'error') body = `<div class="empty">${MASCOT(false)}<div class="say">장소 서버가 바빠요</div><button class="btn primary" data-act="foodRetry">${ICON.refresh}다시 시도</button></div>`;
