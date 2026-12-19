@@ -17,6 +17,7 @@ const DEF = {
   favs: [{ name: 'Boots 피카딜리', addr: 'Piccadilly Circus, London', lat: 51.5102, lon: -0.1347 }],
   recent: [], stars: ['1', 'N1'], mode: 'fast', units: 'auto', from: { type: 'here' }, to: null,
   via: [], friend: null, notes: {}, loves: {}, alerts: true, trips: [], theme: 'auto', gkey: '',
+  tour: { stops: [], end: 'free' }, font: 'pen',
 };
 let S;
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { S = { ...DEF }; }
@@ -54,6 +55,8 @@ const ICON = {
   bell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
   belloff: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 21h4M3 3l18 18"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+  tour: '<svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="9" r="2.2"/><circle cx="8" cy="19" r="2.2"/><path d="M7.2 6.5l9.6 2M17.4 10.6l-7.8 6.8"/></svg>',
+  people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.2c3 .1 6 2 6 5.8"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>',
 };
 
@@ -129,6 +132,16 @@ const THEMES = [['auto', '자동', '', '', 0], ['milk', '우유', '#F6F7FB', '#4
 const darkQ = matchMedia('(prefers-color-scheme: dark)');
 const themeNow = () => S.theme && S.theme !== 'auto' ? S.theme : darkQ.matches ? 'night' : 'milk';
 const isDark = () => THEMES.find(t => t[0] === themeNow())[4] === 1;
+// 글씨체: 고른 것만 Google Fonts에서 받는다
+const FONTS = [['pen', '나눔손글씨 펜', 'Nanum Pen Script', .68], ['brush', '나눔손글씨 붓', 'Nanum Brush Script', .52], ['gaegu', '개구쟁이', 'Gaegu', .5], ['jua', '주아', 'Jua', .54], ['gothic', '나눔고딕', 'Nanum Gothic', .53], ['system', '기본', '', 0]];
+let allFonts = false;
+const loadAllFonts = () => { if (!allFonts) { allFonts = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?' + FONTS.filter(f => f[2]).map(f => 'family=' + f[2].replace(/ /g, '+')).join('&') + '&display=swap'; document.head.append(l); } return ''; };
+function applyFont() {
+  const f = FONTS.find(x => x[0] === S.font) || FONTS[0], el = document.documentElement, link = $('#fontLink');
+  if (f[2]) { const href = `https://fonts.googleapis.com/css2?family=${f[2].replace(/ /g, '+')}${f[0] === 'gaegu' || f[0] === 'gothic' ? ':wght@400;700' : ''}&display=swap`; if (link && link.href !== href) link.href = href; }
+  el.style.setProperty('--font', f[2] ? `"${f[2]}"` : '-apple-system');
+  el.style.setProperty('--fsa', f[3] || 'none');
+}
 function applyTheme() {
   const t = themeNow(), el = document.documentElement;
   el.dataset.theme = t; if (isDark()) el.dataset.dark = ''; else delete el.dataset.dark;
@@ -214,8 +227,8 @@ const sigOf = it => it.legs.map(l => l.mode + (l.routeShortName || '') + l.start
 // 서버는 기본으로 15분 넘게 걷는 길을 빼서, 역까지 조금 더 걸으면 한 번에 가는 쉬운 길을 놓친다.
 // 그래서 20분까지 걷는 길, 갈아타지 않는 길(maxTransfers=1이 이 서버에선 '바로 가는 것만'), 철도만, 버스만을 함께 묻는다
 const LONGWALK = '&maxPreTransitTime=1200&maxPostTransitTime=1200';
-async function planRaw(a, b, t, korea, n = 5) {
-  const base = `plan?fromPlace=${ll5(a)}&toPlace=${ll5(b)}&numItineraries=${n}&timetableView=false&time=${new Date(t).toISOString()}`;
+async function planRaw(a, b, t, korea, n = 5, arrive = false) {
+  const base = `plan?fromPlace=${ll5(a)}&toPlace=${ll5(b)}&numItineraries=${n}&timetableView=false&time=${new Date(t).toISOString()}${arrive ? '&arriveBy=true' : ''}`;
   const got = await Promise.all([['all', ''], ['walk', LONGWALK], ['direct', LONGWALK + '&maxTransfers=1'], ['rail', RAILQ(korea) + LONGWALK], ['bus', BUSQ(korea) + LONGWALK]].map(async ([k, q]) => {
     try { const r = await fetch(API + base + q); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); return [...(j.itineraries || []), ...(k === 'all' ? j.direct || [] : [])]; } catch { return null; }
   }));
@@ -228,17 +241,17 @@ async function plan() {
   const o = origin(), d = S.to;
   if (!o || !d) { plans = null; render(); return; }
   const id = ++reqId; plans = { loading: true }; render();
-  const korea = inKorea(o), pts = [o, ...S.via, d];
+  const korea = inKorea(o), pts = [o, ...S.via, d], W = whenNow(), arrive = W?.type === 'arrive' && !S.via.length, dep = W?.type === 'depart' ? W.t : null;
   // 구간마다 이어 붙인다. 경유지에서는 머무는 시간만큼 기다린 뒤 다음 구간을 찾는다
-  let parts = [{ legs: [], e: Date.now(), x: 0, start: null }];
+  let parts = [{ legs: [], e: dep ?? Date.now(), x: 0, start: null }];
   for (let k = 0; k + 1 < pts.length; k++) {
     const stay = k ? (pts[k].stay || 0) * 60000 : 0;
-    const raw = await planRaw(pts[k], pts[k + 1], Math.min(...parts.map(p => p.e)) + stay, korea);
+    const raw = await planRaw(pts[k], pts[k + 1], arrive ? W.t : Math.min(...parts.map(p => p.e)) + stay, korea, 5, arrive);
     if (id !== reqId) return;
     if (!raw) { plans = { error: true }; render(); return; }
     const next = [];
     for (const p of parts) {
-      const ok = raw.filter(r => !k || Date.parse(r.startTime) >= p.e + stay - 60000).sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
+      const ok = raw.filter(r => (!k || Date.parse(r.startTime) >= p.e + stay - 60000) && (!arrive || Date.parse(r.endTime) <= W.t + 60000) && (k || !dep || Date.parse(r.startTime) >= dep - 60000)).sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
       // 가장 빠른 것, 환승 적은 것, 철도만·버스만 하나씩은 남겨 탭마다 고를 게 있게
       const keep = k ? [...new Set([ok[0], [...ok].sort((a, b) => a.transfers - b.transfers)[0], ok.find(r => onlyKind(r, korea, false)), ok.find(r => onlyKind(r, korea, true))].filter(Boolean))] : ok;
       for (const r of keep) {
@@ -254,11 +267,11 @@ async function plan() {
   // 더 늦게 닿고, 더 갈아타고, 더 걷는 경로는 고를 이유가 없으니 뺀다
   const all = [...seen.values()].filter(i => i.e > Date.now() - 60000);
   const worse = (a, b) => b !== a && b.e <= a.e && b.x <= a.x && b.walkM <= a.walkM + 60 && b.s >= a.s - 60000 && (b.e < a.e || b.x < a.x || b.walkM < a.walkM - 60);
-  plans = { list: all.filter(a => !all.some(b => worse(a, b))), korea, at: Date.now(), o, d };
+  plans = { list: arrive ? all : all.filter(a => !all.some(b => worse(a, b))), korea, at: Date.now(), o, d, W: arrive || dep ? W : null };
   const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list';
   render(); drawRoute(); fitRoute();
   const myId = reqId;
-  annotateDis(plans.list).then(() => { if (myId === reqId && plans?.list) { render(); drawRoute(); } });
+  Promise.all([annotateDis(plans.list), annotateCrowd(plans.list)]).then(() => { if (myId === reqId && plans?.list) { render(); drawRoute(); } });
 }
 const onlyKind = (r, korea, bus) => { const t = r.legs.filter(l => !/WALK|BIKE|CAR/.test(l.mode)); return t.length && t.every(l => (kindOf(l.mode, korea) === 'bus') === bus); };
 function prep(it, place, korea, key) {
@@ -281,7 +294,7 @@ function listFor(mode) {
   if (mode === 'rail') L = L.filter(i => i.transit.length && i.transit.every(l => l.k !== 'bus'));
   if (mode === 'bus') L = L.filter(i => i.transit.length && i.transit.every(l => l.k === 'bus'));
   if (mode === 'mine') L = L.filter(i => i.transit.some(isStar));
-  return L.sort(mode === 'few' ? easier : (a, b) => a.e - b.e);
+  return L.sort(mode === 'few' ? easier : plans.W?.type === 'arrive' ? (a, b) => b.s - a.s || a.e - b.e : (a, b) => a.e - b.e);
 }
 // 쉬운 길: 덜 갈아타고, 그다음 도착 시각에 걷는 시간을 한 번 더 얹은 값이 작은 순 (걷기를 두 배로 힘들게 친다)
 const effort = i => i.e + i.walkM / 80 * 60000;
@@ -398,6 +411,32 @@ function parseDis(t) {
     use: g(/\b(use (?:the )?(?:previous|next|nearby|alternative|temporary)[^.]*)/i), cut: g(/(?:curtailed to|terminating at|turned at|terminate at) '?([^'.]+)'?/i), towards: g(/towards ([A-Z][\w &']+?)(?: is| are|,|\.|$)/) };
 }
 let stopDis = null;
+// ---------- 혼잡도: TfL 역 혼잡 (지하철·DLR·Overground·Elizabeth 역). 버스는 TfL이 공개하지 않는다 ----------
+// percentageOfBaseline 1 = 그 역이 평소 가장 붐빌 때만큼
+const naptan = st => { const m = String(st?.stopId || '').match(/9400(ZZ[A-Z]{5})/); return m && '940G' + m[1]; };
+const CROWD = [[.3, '여유', 'calm'], [.6, '보통', 'mid'], [.9, '붐빔', 'busy'], [99, '매우 붐빔', 'full']];
+const crowdLv = v => CROWD.find(c => v < c[0]);
+function typAt(prof, t) {
+  const ps = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t));
+  const g = k => ps.find(p => p.type === k)?.value, day = String(g('weekday')).toUpperCase().slice(0, 3), m = +g('hour') * 60 + +g('minute');
+  const dd = prof?.daysOfWeek?.find(x => x.dayOfWeek === day); if (!dd) return null;
+  const toM = s => { const [h, mm] = s.split(':'); return +h * 60 + +mm; };
+  const b = dd.timeBands?.find(b => { const [a, z] = b.timeBand.split('-').map(toM); return m >= a && m < (z || 1440); });
+  return b ? b.percentageOfBaseLine : null;
+}
+async function annotateCrowd(list) {
+  if (!list?.length || !inLondon(plans?.o)) return;
+  const legs = list.flatMap(i => i.transit).filter(l => l.crowd === undefined);
+  await Promise.all(legs.map(async l => {
+    l.crowd = null; const id = naptan(l.from); if (!id) return;
+    const [live, prof] = await Promise.all([tflGet(`crowding/${id}/Live`, 120000), tflGet(`crowding/${id}`, 6 * 3600000)]);
+    const typ = typAt(prof, l.s), now = l.s - Date.now() < 20 * 60000 && live?.dataAvailable ? live.percentageOfBaseline : null;
+    const v = now ?? typ; if (v == null) return;
+    l.crowd = { v, live: now != null, typ };
+  }));
+}
+const crowdTag = l => { const c = l.crowd; if (!c) return ''; const [, n, k] = crowdLv(c.v);
+  return `<span class="crowd ${k}">${ICON.people}${esc(l.from.name.replace(/ (Underground |DLR |Rail )?Station$/i, ''))}역 · ${n}<small>${c.live ? '지금' : hm(l.s) + ' 평소'} 가장 붐빌 때의 ${Math.round(c.v * 100)}%</small></span>`; };
 async function annotateDis(list) {
   if (!list?.length || !inLondon(plans?.o)) return;
   const legs = list.flatMap(i => i.transit).filter(l => !l.disDone);
@@ -562,12 +601,13 @@ function renderTrip() {
     <button class="stay" data-stay="${i}" aria-label="${esc(v.name)}에서 머무는 시간 ${v.stay || 0}분, 바꾸기">${v.stay ? v.stay + '분' : '안 머묾'}</button>
     <button class="icon-btn" data-unvia="${i}" aria-label="경유지 ${esc(v.name)} 빼기">${ICON.x}</button></div>`).join('');
   $('#viaBtn').hidden = S.via.length >= 2;
-  $('#modes').innerHTML = MODES.map(([m, n]) => `<button class="chip" data-mode="${m}" aria-pressed="${S.mode === m}">${m === 'mine' ? ICON.star.replace('<svg', '<svg style="width:16px;height:16px"') : ''}${n}${m === 'mine' && S.stars.length ? ` <small>${esc(S.stars.slice(0, 3).join(' · '))}</small>` : ''}</button>`).join('');
+  const Wn = whenNow();
+  $('#modes').innerHTML = `<button class="chip when" data-act="when" aria-pressed="${!!Wn}">${ICON.clock.replace('<svg', '<svg style="width:16px;height:16px"')}${Wn ? esc(dayHm(Wn.t)) + (Wn.type === 'arrive' ? ' 도착' : ' 출발') : '지금 출발'}</button>` + MODES.map(([m, n]) => `<button class="chip" data-mode="${m}" aria-pressed="${S.mode === m}">${m === 'mine' ? ICON.star.replace('<svg', '<svg style="width:16px;height:16px"') : ''}${n}${m === 'mine' && S.stars.length ? ` <small>${esc(S.stars.slice(0, 3).join(' · '))}</small>` : ''}</button>`).join('');
   drawEnds();
 }
 // 귀여운 버스 그림 (빈 화면과 기다리는 동안)
 const MASCOT = (bob, label) => `<svg class="mascot${bob ? ' bob' : ''}" viewBox="0 0 92 72" role="img" aria-label="${label || '버스'}"><g stroke="none"><rect x="6" y="6" width="80" height="52" rx="16" fill="currentColor"/><rect x="16" y="14" width="60" height="18" rx="7" fill="#fff" opacity=".92"/><circle cx="34" cy="42" r="3.4" fill="#23262F"/><circle cx="58" cy="42" r="3.4" fill="#23262F"/><circle cx="25" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="67" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="26" cy="61" r="7.5" fill="#23262F"/><circle cx="66" cy="61" r="7.5" fill="#23262F"/><circle cx="26" cy="61" r="2.6" fill="#fff"/><circle cx="66" cy="61" r="2.6" fill="#fff"/></g><path d="M41 47q5 4.5 10 0" stroke="#23262F" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`;
-const TOOLS = () => `<div class="tools"><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트 장소<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
+const TOOLS = () => `<div class="tools"><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트 장소<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
 function card(it, tag) {
   const total = it.e - it.s, now = Date.now();
   const parts = []; it.legs.forEach((l, i) => {
@@ -580,7 +620,8 @@ function card(it, tag) {
     <div class="top"><span class="min">${dur(total).replace(/(\d+)분$/, '$1<small>분</small>')}</span><span class="when">${hm(it.s)} – ${hm(it.e)}</span>${tag ? `<span class="tag">${tag}</span>` : star ? '<span class="tag">★ 내 노선</span>' : ''}</div>
     <div class="legs">${parts.join('<span class="sep">›</span>')}</div>
     ${it.transit.some(l => l.dis && !l.dis.other) ? `<div class="diswarn">${ICON.warn}${it.transit.filter(l => l.dis && !l.dis.other).map(l => esc(l.name) + ' ' + esc(l.dis.alt ? '우회 · ' + l.dis.alt.name + '에서 하차' : l.dis.title)).join(' · ')}</div>` : ''}
-    <div class="meta">${dep <= 0 ? '지금 출발' : dep + '분 후 출발'} · ${it.transit.length ? '환승 ' + it.x + '회' : '걸어서만'} · 걷기 ${dist(it.walkM)}${fareTxt(it) ? ' · ' + fareTxt(it) : ''}</div>
+    ${(() => { const c = it.transit.filter(l => l.crowd); if (!c.length) return ''; const w = c.reduce((a, b) => b.crowd.v > a.crowd.v ? b : a), [, n, k] = crowdLv(w.crowd.v); return `<div class="crowdline ${k}">${ICON.people}${esc(w.name)} 타는 역 사람 ${n}</div>`; })()}
+    <div class="meta">${dep <= 0 ? '지금 출발' : dep > 90 ? dayHm(it.s) + ' 출발' : dep + '분 후 출발'} · ${it.transit.length ? '환승 ' + it.x + '회' : '걸어서만'} · 걷기 ${dist(it.walkM)}${fareTxt(it) ? ' · ' + fareTxt(it) : ''}</div>
   </button>`;
 }
 function detail(it) {
@@ -601,6 +642,7 @@ function detail(it) {
       <b>${lineBadge(l, true)} ${l.headsign ? esc(l.headsign) + ' 방면' : ''}</b>
       <span class="sub">${hm(l.s)} <b style="display:inline">${esc(l.from.name)}</b> 승차${l.realTime ? ' · 실시간' : ''}${l.s > now ? ` · ${mins(l.s - now)}분 후` : ''}</span>
       <span class="sub">${n}정거장 · ${dur(l.e - l.s)} · ${hm(l.e)} ${esc(l.to.name)} 하차</span>
+      ${crowdTag(l)}${l.k === 'bus' && inLondon(plans?.o) ? '<span class="sub nocrowd">버스 안 혼잡도는 TfL이 공개하지 않아요</span>' : ''}
       ${disBox(l)}
       ${n > 1 ? `<details class="stops"><summary>지나가는 정류장 ${n - 1}곳</summary><ol>${l.intermediateStops.map(st => `<li${st.closed ? ' class="closed"' : ''}><span>${st.arrival ? hm(Date.parse(st.arrival)) : ''}</span>${esc(st.name)}${st.closed ? ' · 안 섬' : ''}</li>`).join('')}</ol></details>` : ''}
       <div class="act"><button class="btn small" data-star="${esc(l.name)}" aria-pressed="${isStar(l)}">${isStar(l) ? '★ 내 노선' : '☆ 내 노선에 담기'}</button></div></div></li>`;
@@ -646,8 +688,11 @@ function render() {
   }
   const fastest = Math.min(...L.map(i => i.e));
   const easy = easiest(L), first = L.find(x => x.e === fastest);
-  const tagOf = it => S.mode !== 'few' && it === first ? '가장 빠름' : it === easy && (S.mode === 'few' || it !== first) ? (it.x === 0 && it.transit.length ? '갈아타기 없음' : '쉬운 길') : '';
-  body.innerHTML = L.map(it => card(it, tagOf(it))).join('') +
+  const W = plans.W, late = W?.type === 'arrive' ? L.reduce((a, b) => b.s > a.s ? b : a) : null;
+  const tagOf = it => late ? (S.mode !== 'few' && it === late ? '제일 늦게 나가도 돼요' : it === easy && it !== late ? (it.x === 0 && it.transit.length ? '갈아타기 없음' : '쉬운 길') : '') : S.mode !== 'few' && it === first ? '가장 빠름' : it === easy && (S.mode === 'few' || it !== first) ? (it.x === 0 && it.transit.length ? '갈아타기 없음' : '쉬운 길') : '';
+  const bar = !W ? '' : late ? `<div class="whenbar">${ICON.clock}<div><b>${esc(dayHm(W.t))}까지 도착</b><span>늦어도 <b>${hm(late.s)}</b>에 출발하세요${late.s > Date.now() ? ` · ${dur(late.s - Date.now())} 뒤` : ''} · ${hm(late.e)} 도착</span></div><button class="btn small" data-act="when">바꾸기</button></div>`
+    : `<div class="whenbar">${ICON.clock}<div><b>${esc(dayHm(W.t))} 출발</b><span><b>${hm(fastest)}</b>쯤 도착해요 · ${dur(fastest - W.t)} 걸려요</span></div><button class="btn small" data-act="when">바꾸기</button></div>`;
+  body.innerHTML = bar + L.map(it => card(it, tagOf(it))).join('') +
     `<div class="note" style="display:flex;align-items:center;gap:8px;justify-content:center;padding:6px 0">${mins(Date.now() - plans.at)}분 전 검색 <button class="btn small" data-act="replan">${ICON.refresh}새로고침</button></div>` + TOOLS();
 }
 
@@ -703,7 +748,7 @@ function savedList() {
 }
 function openSearch(forWhat) {
   searchFor = forWhat; $('#search').hidden = false; const q = $('#q'); q.value = '';
-  q.placeholder = forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'love' ? '하트·리뷰할 곳 · 카페, 식당 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
+  q.placeholder = forWhat === 'tour' ? '들를 곳 · 우편번호, 상호, 건물' : forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'love' ? '하트·리뷰할 곳 · 카페, 식당 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
   $('#results').innerHTML = savedList(); setTimeout(() => q.focus(), 50);
 }
 $('#q').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => runSearch(e.target.value), 300); });
@@ -714,12 +759,33 @@ function pick(p) {
   if (searchFor === 'friend') { if (p === 'here') return; S.friend = p; save(); openMeet(); return; }
   if (searchFor === 'note') { if (p !== 'here') openNote(p); return; }
   if (searchFor === 'love') { if (p !== 'here') openLove(p); return; }
+  if (searchFor === 'tour') { if (p === 'here') { openTour(); return; } addTour(p); return; }
   if (searchFor === 'via') { if (p === 'here') return; S.via = [...S.via, { name: p.name, addr: p.addr, lat: p.lat, lon: p.lon, stay: 0 }].slice(0, 2); save(); renderTrip(); plan(); toast('경유지를 넣었어요'); return; }
   if (p !== 'here' && !['집', '회사'].includes(p.name)) { S.recent = [p, ...S.recent.filter(r => r.name !== p.name)].slice(0, 8); }
-  if (searchFor === 'from') { S.from = p === 'here' ? { type: 'here' } : { type: 'place', ...p }; save(); plan(); if (meetBack) { meetBack = false; openMeet(); } }
+  if (searchFor === 'from') { S.from = p === 'here' ? { type: 'here' } : { type: 'place', ...p }; save(); plan(); if (meetBack) { meetBack = false; openMeet(); } else if (tourBack) { tourBack = false; tourChanged(); } }
   else setTo(p);
 }
 function setTo(p) { S.to = p; save(); view = 'list'; if (live) stopLive(); renderTrip(); plan(); setSheet('half'); }
+
+// ---------- 언제: 지금 출발 · 출발 시각 · 도착 시각 ----------
+function whenNow() { const w = S.when; if (!w || w.type === 'now') return null; if (w.t < Date.now() - 5 * 60000) { S.when = null; save(); return null; } return w; }
+const dayHm = t => { const d = new Date(t), n = new Date(); if (d.toDateString() === n.toDateString()) return hm(t); const tm = new Date(n); tm.setDate(n.getDate() + 1); return (d.toDateString() === tm.toDateString() ? '내일' : d.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' })) + ' ' + hm(t); };
+const toInput = t => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+function openWhen() {
+  const w = whenNow(), type = w?.type || 'depart', t = w?.t || Math.ceil((Date.now() + 30 * 60000) / 300000) * 300000;
+  openTool('언제 가요?', `<div class="set-sec"><div class="seg" id="wType">${[['now', '지금 출발'], ['depart', '출발 시각'], ['arrive', '도착 시각']].map(([k, n]) => `<button data-wtype="${k}" aria-pressed="${(w ? type : 'now') === k}">${n}</button>`).join('')}</div>
+    <label class="when-in"><span id="wLabel">${type === 'arrive' ? '이때까지 도착하고 싶어요' : '이때 출발해요'}</span><input type="datetime-local" id="whenIn" value="${toInput(t)}" step="300" aria-label="날짜와 시각"></label>
+    <div class="tour-quick">${[['15', '15분 뒤'], ['30', '30분 뒤'], ['60', '1시간 뒤'], ['tom9', '내일 9시'], ['tom18', '내일 18시']].map(([k, n]) => `<button class="chip" data-wquick="${k}">${n}</button>`).join('')}</div>
+    <p class="note">${S.via.length ? '경유지가 있으면 도착 시각 대신 출발 시각으로만 찾아요. ' : ''}도착 시각을 정하면 제때 닿는 경로 중 가장 늦게 나가도 되는 출발 시각을 알려 드려요. 출발 시각을 정하면 언제쯤 도착하는지 보여 드려요.</p>
+    <div class="btn-row"><button class="btn go" data-act="whenApply">${ICON.clock}이 시각으로 찾기</button></div></div>`);
+}
+function whenApply() {
+  const type = document.querySelector('#wType [aria-pressed=true]')?.dataset.wtype || 'now', t = Date.parse($('#whenIn').value);
+  if (type !== 'now' && !(t > Date.now() - 5 * 60000)) { toast('지난 시각은 고를 수 없어요'); return; }
+  S.when = type === 'now' ? null : { type: type === 'arrive' && S.via.length ? 'depart' : type, t }; save();
+  $('#tool').hidden = true; renderTrip(); plan();
+  toast(type === 'now' ? '지금 출발로 찾아요' : `${dayHm(t)} ${type === 'arrive' ? '도착' : '출발'}으로 찾아요`);
+}
 
 // ---------- 도구 패널 ----------
 function openTool(title, html) { $('#toolTitle').textContent = title; $('#toolBody').innerHTML = html; $('#tool').hidden = false; $('#toolBody').scrollTop = 0; }
@@ -849,6 +915,109 @@ function showMeet(list, more) {
     + (more ? `<p class="note" style="text-align:center">다른 곳도 재는 중…</p>` : `<p class="note">대중교통으로 지금 출발할 때 걸리는 시간이에요. 친구에게 정류장 이름을 보내 주세요.</p>`);
 }
 
+// ---------- 여러 곳 들르기: 가장 좋은 순서 ----------
+// 들를 곳 사이 걸리는 시간을 모두 재고(가까우면 걷기로 바로 셈), 가능한 순서를 모두 따져 합이 가장 적은 순서를 고른다
+const TOUR_MAX = 7;
+let tourId = 0, tourRes = null, tourBack = false;
+const tourCache = new Map();
+const walkMin = m => Math.max(1, Math.round(m * 1.25 / 75));
+const tdur = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 60) + '분' : ''}` : `${m}분`;
+const tourSig = () => JSON.stringify([S.from.type === 'here' ? 'here' : ll5(S.from), S.tour.stops.map(s => [ll5(s), s.stay || 0]), S.tour.end]);
+async function legTime(a, b) {
+  const d = hav([a.lat, a.lon], [b.lat, b.lon]);
+  if (d < 700) return { m: walkMin(d), walk: true };
+  const k = ll5(a) + '>' + ll5(b), c = tourCache.get(k);
+  if (c && Date.now() - c.at < 15 * 60000) return c.v;
+  const m = await quickTime(a, b);
+  // 경로 서버가 답하지 않으면 거리로 어림한다 (도시 대중교통 평균 약 18 km/h + 기다림)
+  if (m == null) return d < 1500 ? { m: walkMin(d), walk: true, est: true } : { m: Math.round(10 + d / 300), est: true };
+  const v = walkMin(d) <= m ? { m: walkMin(d), walk: true } : { m: Math.max(1, m) };
+  tourCache.set(k, { at: Date.now(), v }); return v;
+}
+// 0은 출발지, 1..n은 들를 곳. end: free(어디서 끝나도 됨) · back(출발지로 돌아옴) · last(마지막에 넣은 곳에서 끝)
+function bestOrder(T, n, end) {
+  const fixed = end === 'last' ? n : 0, free = [];
+  for (let i = 1; i <= n; i++) if (i !== fixed) free.push(i);
+  let best = null, bestC = Infinity; const used = [], path = [];
+  const go = (at, cost) => {
+    if (cost >= bestC) return;
+    if (path.length === free.length) {
+      const c = cost + (fixed ? T[at][fixed] : 0) + (end === 'back' ? T[at][0] : 0);
+      if (c < bestC) { bestC = c; best = fixed ? [...path, fixed] : [...path]; } return;
+    }
+    for (const j of free) if (!used[j]) { used[j] = true; path.push(j); go(j, cost + T[at][j]); path.pop(); used[j] = false; }
+  };
+  go(0, 0); return { order: best, cost: bestC };
+}
+const orderCost = (T, order, end) => { let c = 0, at = 0; for (const j of order) { c += T[at][j]; at = j; } return c + (end === 'back' ? T[at][0] : 0); };
+function openTour() {
+  const o = origin(), t = S.tour, n = t.stops.length;
+  const hearts = Object.values(S.loves).filter(v => v.heart && !t.stops.some(s => nkey(s) === nkey(v.p))).slice(0, 8);
+  const endNote = { free: '가장 덜 걸리게 끝나는 곳도 함께 골라요', back: '다 들른 뒤 출발지로 돌아와요', last: n ? `마지막에 넣은 ${t.stops[n - 1].name}에서 끝나요` : '마지막에 넣은 곳에서 끝나요' }[t.end];
+  openTool('여러 곳 들르기', `<div class="set-sec"><h3>어디서 출발해요?</h3>
+    <div class="set-row">${pi('here')}<div class="grow"><b>출발</b><span>${S.from.type === 'here' ? (here ? '현재 위치' : '현재 위치를 찾는 중') : esc(S.from.name)}</span></div><button class="btn small" data-setplace="from-tour">바꾸기</button></div></div>
+    <div class="set-sec"><h3>들를 곳 ${n}/${TOUR_MAX}</h3>
+    ${n ? `<ol class="tour-in">${t.stops.map((s, i) => `<li><span class="num">${i + 1}</span><span class="grow"><b>${esc(s.name)}</b>${s.addr ? `<span>${esc(s.addr)}</span>` : ''}</span>
+      <button class="stay" data-tstay="${i}" aria-label="${esc(s.name)}에서 머무는 시간 ${s.stay || 0}분, 바꾸기">${s.stay ? s.stay + '분' : '안 머묾'}</button><button class="icon-btn" data-untour="${i}" aria-label="${esc(s.name)} 빼기">${ICON.x}</button></li>`).join('')}</ol>`
+      : `<p class="note">가야 할 곳을 넣으면 가장 덜 걸리는 순서를 찾아 드려요. 넣는 순서는 상관없어요.</p>`}
+    <div class="btn-row"><button class="btn${n ? '' : ' primary'}" data-setplace="tour"${n >= TOUR_MAX ? ' disabled' : ''}>${ICON.plus}${n >= TOUR_MAX ? `${TOUR_MAX}곳까지 넣을 수 있어요` : '장소 넣기'}</button></div>
+    ${hearts.length && n < TOUR_MAX ? `<div class="tour-quick"><span>하트 장소</span>${hearts.map(v => `<button class="chip" data-addtour="${enc(v.p)}">${ICON.heart}${esc(v.p.name)}</button>`).join('')}</div>` : ''}</div>
+    <div class="set-sec"><h3>어디서 끝내요?</h3><div class="seg">${[['free', '어디든'], ['back', '출발지로'], ['last', '마지막 곳']].map(([k, l]) => `<button data-tend="${k}" aria-pressed="${t.end === k}">${l}</button>`).join('')}</div>
+    <p class="note">${esc(endNote)}</p>
+    <div class="btn-row"><button class="btn go" data-act="findTour"${!o || !n ? ' disabled' : ''}>${ICON.tour}가장 좋은 순서 찾기</button></div></div>
+    <div id="tourRes"></div>`);
+  if (tourRes && tourRes.sig === tourSig()) showTour();
+}
+function tourChanged() { tourId++; tourRes = null; save(); openTour(); }
+function addTour(p) {
+  const t = S.tour;
+  if (t.stops.some(s => nkey(s) === nkey(p))) { toast('이미 넣은 곳이에요'); openTour(); return; }
+  if (t.stops.length >= TOUR_MAX) { toast(`${TOUR_MAX}곳까지 넣을 수 있어요`); openTour(); return; }
+  t.stops.push({ name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon, stay: 0 }); tourChanged();
+}
+async function findTour() {
+  const o = origin(), st = S.tour.stops, n = st.length, end = S.tour.end, id = ++tourId; if (!o || !n) return;
+  const P = [{ ...o, name: S.from.type === 'here' ? '현재 위치' : S.from.name }, ...st];
+  const pairs = [];
+  for (let i = 0; i <= n; i++) for (let j = 1; j <= n; j++) if (i !== j && !(end === 'last' && i === n)) pairs.push([i, j]);
+  if (end === 'back') for (let i = 1; i <= n; i++) pairs.push([i, 0]);
+  const T = P.map(() => P.map(() => 0)), info = P.map(() => P.map(() => null)), sig = tourSig();
+  tourRes = { loading: true, done: 0, total: pairs.length, sig }; showTour();
+  // 경로 서버가 한꺼번에 많이 받으면 거절하니 셋씩 묻는다
+  let k = 0;
+  const worker = async () => { while (k < pairs.length) { const [i, j] = pairs[k++]; const v = await legTime(P[i], P[j]); if (id !== tourId) return; T[i][j] = v.m; info[i][j] = v; tourRes.done++; const el = $('#tourProg'); if (el) el.textContent = `${tourRes.done}/${tourRes.total}`; } };
+  await Promise.all([worker(), worker(), worker()]);
+  if (id !== tourId) return;
+  const best = bestOrder(T, n, end), given = st.map((_, i) => i + 1);
+  tourRes = { P, T, info, end, sig, order: best.order, cost: best.cost, givenC: orderCost(T, given, end), stays: st.reduce((s, v) => s + (v.stay || 0), 0) };
+  showTour();
+}
+function showTour() {
+  const box = $('#tourRes'), r = tourRes; if (!box || !r) return;
+  if (r.loading) { box.innerHTML = `<div class="empty">${MASCOT(true)}<div class="say">구간마다 걸리는 시간을 재는 중… <span id="tourProg">${r.done}/${r.total}</span></div></div>`; return; }
+  const seq = [0, ...r.order, ...(r.end === 'back' ? [0] : [])];
+  let rows = `<li class="tp start"><span class="num">${ICON.here}</span><b>${esc(r.P[0].name)}</b></li>`, est = false;
+  for (let k = 1; k < seq.length; k++) {
+    const a = seq[k - 1], b = seq[k], v = r.info[a][b], p = r.P[b]; est ||= v.est;
+    rows += `<li class="tm">${v.walk ? ICON.walk : ICON.bus}<span>${v.est ? '약 ' : ''}${tdur(v.m)}${v.walk ? ' 걷기' : ''}</span></li>`;
+    rows += b === 0 ? `<li class="tp start"><span class="num">${ICON.home}</span><b>출발지로 돌아와요</b></li>` : `<li class="tp"><span class="num">${k}</span><b>${esc(p.name)}</b>${p.stay ? `<span>${p.stay}분 머묾</span>` : ''}</li>`;
+  }
+  const gain = r.givenC - r.cost;
+  box.innerHTML = `<div class="meet best tour-out"><div class="meet-top"><b>가장 좋은 순서</b><span class="tag">이동 ${tdur(r.cost)}</span></div>
+    <div class="meet-t"><span>${ICON.clock}다 돌면 <b>${tdur(r.cost + r.stays)}</b></span>${gain >= 3 ? `<span>넣은 순서보다 <b>${tdur(gain)}</b> 덜 걸려요</span>` : ''}</div>
+    <ol class="tour-seq">${rows}</ol>
+    <div class="btn-row" style="margin:12px 0 0"><button class="btn go" data-act="tourGo">${ICON.go}이 순서로 길찾기</button></div></div>
+    <p class="note">${gain < 3 ? '넣은 순서가 이미 가장 좋아요. ' : ''}지금 출발할 때 대중교통과 걷기로 걸리는 시간으로 골랐어요${est ? '. ‘약’은 경로 서버가 답하지 않아 거리로 어림한 시간이에요' : ''}. 길찾기를 누르면 들를 곳이 순서대로 경유지로 들어가고, 구간마다 자세한 경로를 보여 드려요.</p>`;
+}
+function tourGo() {
+  const r = tourRes; if (!r?.order) return;
+  const strip = p => ({ name: p.name, addr: p.addr || '', lat: p.lat, lon: p.lon }), seq = r.order.map(i => r.P[i]);
+  let to;
+  if (r.end === 'back') { const s = r.P[0]; to = S.from.type === 'here' ? { name: '출발했던 곳', addr: '', lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) } : strip(s); S.via = seq.map(p => ({ ...strip(p), stay: p.stay || 0 })); }
+  else { to = strip(seq[seq.length - 1]); S.via = seq.slice(0, -1).map(p => ({ ...strip(p), stay: p.stay || 0 })); }
+  $('#tool').hidden = true; setTo(to); toast(`${seq.length}곳을 가장 좋은 순서로 넣었어요`);
+}
+
 // ---------- 근처 카페·식당 ----------
 const CUISINE = { coffee_shop: '커피', italian: '이탈리안', korean: '한식', japanese: '일식', chinese: '중식', indian: '인도', thai: '태국', pizza: '피자', burger: '버거', french: '프랑스', vietnamese: '베트남', mexican: '멕시칸', sushi: '스시', ramen: '라멘', seafood: '해산물', steak_house: '스테이크', vegan: '비건', vegetarian: '채식', breakfast: '브런치', brunch: '브런치', cake: '케이크', tea: '차', bubble_tea: '버블티', turkish: '터키', greek: '그리스', spanish: '스페인', lebanese: '레바논', american: '미국식', british: '영국식', fish_and_chips: '피시앤칩스', noodle: '국수', asian: '아시안', donut: '도넛', ice_cream: '아이스크림', sandwich: '샌드위치' };
 let food = { kind: 'cafe', sort: 'near' }, foodId = 0;
@@ -925,6 +1094,7 @@ function renderSettings() {
   const pl = (k, ic, label) => { const p = S[k]; return `<div class="set-row"><span class="pi" style="width:36px;height:36px;border-radius:50%;background:var(--well);display:grid;place-items:center">${ICON[ic]}</span><div class="grow"><b>${label}</b><span>${p ? esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4))) : '설정 안 함'}</span></div>
     <button class="btn" data-setplace="${k}">검색</button><button class="btn" data-sethere="${k}">현재 위치</button>${p && k === 'work' ? `<button class="icon-btn" data-clear="${k}" aria-label="${label} 지우기">${ICON.x}</button>` : ''}</div>`; };
   $('#setBody').innerHTML = `
+  ${loadAllFonts()}<div class="set-sec"><h3>글씨체</h3><div class="fonts">${FONTS.map(([k, n, fam, fsa]) => `<button class="fontpick" data-fontpick="${k}" aria-pressed="${(S.font || 'pen') === k}" style="font-family:${fam ? `'${fam}',` : ''}-apple-system,sans-serif;font-size-adjust:${fsa || 'none'}">${n}<small>가나다 Abc 123</small></button>`).join('')}</div></div>
   <div class="set-sec"><h3>테마</h3><div class="themes">${THEMES.map(([k, n, bg, ac]) => `<button class="theme" data-themepick="${k}" aria-pressed="${(S.theme || 'auto') === k}"><span class="sw" style="background:${k === 'auto' ? 'linear-gradient(135deg,#F6F7FB 50%,#14161C 50%)' : bg}"><i style="background:${ac || '#8AB0FF'}"></i></span>${n}</button>`).join('')}</div></div>
   <div class="set-sec"><h3>집과 회사</h3>${pl('home', 'home', '집')}${pl('work', 'work', '회사')}</div>
   <div class="set-sec"><h3>내 노선 · 좋아하는 버스와 노선</h3>
@@ -972,7 +1142,14 @@ document.addEventListener('click', e => {
   if (d.unstar) { S.stars = S.stars.filter(s => s !== d.unstar); save(); renderSettings(); render(); return; }
   if (d.unfav) { S.favs.splice(+d.unfav, 1); save(); renderSettings(); return; }
   if (d.units) { S.units = d.units; save(); renderSettings(); render(); return; }
-  if (d.setplace) { $('#settings').hidden = true; $('#tool').hidden = true; if (d.setplace === 'from-meet') { meetBack = true; openSearch('from'); } else openSearch(d.setplace); return; }
+  if (d.setplace) { $('#settings').hidden = true; $('#tool').hidden = true; meetBack = tourBack = false; if (d.setplace === 'from-meet') { meetBack = true; openSearch('from'); } else if (d.setplace === 'from-tour') { tourBack = true; openSearch('from'); } else openSearch(d.setplace); return; }
+  if (d.addtour) { addTour(JSON.parse(d.addtour)); return; }
+  if (d.untour) { S.tour.stops.splice(+d.untour, 1); tourChanged(); return; }
+  if (d.tstay) { const v = S.tour.stops[+d.tstay], steps = [0, 15, 30, 60, 90, 120]; v.stay = steps[(steps.indexOf(v.stay || 0) + 1) % steps.length]; save(); if (tourRes?.order) { tourRes.stays = S.tour.stops.reduce((s, x) => s + (x.stay || 0), 0); tourRes.P = [tourRes.P[0], ...S.tour.stops]; tourRes.sig = tourSig(); } openTour(); return; }
+  if (d.tend) { S.tour.end = d.tend; tourChanged(); return; }
+  if (d.wtype) { document.querySelectorAll('[data-wtype]').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#wLabel').textContent = d.wtype === 'arrive' ? '이때까지 도착하고 싶어요' : d.wtype === 'now' ? '지금 바로 출발해요' : '이때 출발해요'; $('#whenIn').disabled = d.wtype === 'now'; return; }
+  if (d.wquick) { const q = d.wquick, x = new Date(); let t; if (q.startsWith('tom')) { x.setDate(x.getDate() + 1); x.setHours(+q.slice(3), 0, 0, 0); t = +x; } else t = Math.ceil((Date.now() + +q * 60000) / 300000) * 300000; $('#whenIn').value = toInput(t); if (document.querySelector('[data-wtype=now]')?.getAttribute('aria-pressed') === 'true') document.querySelector('[data-wtype=depart]').click(); return; }
+  if (d.fontpick) { S.font = d.fontpick; save(); applyFont(); renderSettings(); return; }
   if (d.themepick) { S.theme = d.themepick; save(); applyTheme(); renderSettings(); return; }
   if (d.unvia) { S.via.splice(+d.unvia, 1); save(); renderTrip(); plan(); return; }
   if (d.stay) { const v = S.via[+d.stay], steps = [0, 15, 30, 60, 90]; v.stay = steps[(steps.indexOf(v.stay || 0) + 1) % steps.length]; save(); renderTrip(); plan(); return; }
@@ -1007,6 +1184,11 @@ document.addEventListener('click', e => {
   else if (act === 'settings') { renderSettings(); $('#settings').hidden = false; }
   else if (act === 'meet') openMeet();
   else if (act === 'findMeet') findMeet();
+  else if (act === 'tour') openTour();
+  else if (act === 'when') openWhen();
+  else if (act === 'whenApply') whenApply();
+  else if (act === 'findTour') findTour();
+  else if (act === 'tourGo') tourGo();
   else if (act === 'notes') { $('#settings').hidden = true; openNotes(); }
   else if (act === 'alerts') { S.alerts = !S.alerts; save(); if (S.alerts) primeAlerts(); toast(S.alerts ? '내릴 곳 알림을 켰어요' : '내릴 곳 알림을 껐어요'); updateLive(); }
   else if (act === 'loves') { $('#settings').hidden = true; openLoves(); }
@@ -1025,6 +1207,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && plans?.at && Date.now() - plans.at > 60000 && !live) plan(); });
 
 // ---------- 시작 ----------
+applyFont();
 applyTheme();
 setSheet('half');
 render();

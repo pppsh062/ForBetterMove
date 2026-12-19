@@ -6,7 +6,7 @@
 [data-theme=lemon]{--bg:#FFFBEA;--card:#FFFFFF;--well:#FFF1BF;--ink:#38321C;--gray:#7A704B;--line:#F3E4A3;--accent:#FFCF33;--accent-ink:#38321C;--soft:#FFF0B3;--pin:#FF6B6B;--go:#FFCF33;--go-ink:#38321C}
 [data-theme=night]{--bg:#14161C;--card:#1F222A;--well:#2A2E38;--ink:#F1F3F8;--gray:#A3AAB9;--line:#333845;--accent:#8AB0FF;--accent-ink:#10131A;--soft:#26314A;--pin:#FF8A80;--go:#5FD69C;--go-ink:#0D2418}
 [data-theme=cocoa]{--bg:#1C1714;--card:#28211C;--well:#362C25;--ink:#F7EEE7;--gray:#BCAA9C;--line:#41352D;--accent:#FFB37A;--accent-ink:#2A1D14;--soft:#46342A;--pin:#FF8A80;--go:#FFB37A;--go-ink:#2A1D14}
-:root{color-scheme:light;--shadow:0 8px 28px rgb(40 50 80 / .12),0 1px 3px rgb(40 50 80 / .08);--safe-t:env(safe-area-inset-top);--safe-b:env(safe-area-inset-bottom);--r:22px;--cute:"Jua","Apple SD Gothic Neo",system-ui,sans-serif}
+:root{color-scheme:light;--shadow:0 8px 28px rgb(40 50 80 / .12),0 1px 3px rgb(40 50 80 / .08);--safe-t:env(safe-area-inset-top);--safe-b:env(safe-area-inset-bottom);--r:22px;--cute:var(--font,"Nanum Pen Script"),"Apple SD Gothic Neo",system-ui,sans-serif}
 [data-dark]{color-scheme:dark;--shadow:0 8px 28px rgb(0 0 0 / .4),0 1px 3px rgb(0 0 0 / .3)}
 
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -310,3 +310,56 @@ button[disabled]{opacity:.45;pointer-events:none}
 .trip ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:14px}
 .trip ol li{display:flex;align-items:center;gap:6px}
 .trip ol svg{width:16px;height:16px;flex:none}
+/* 여러 곳 들르기 */
+.tool.wide{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 14px;text-align:left;font-size:15px}
+.tool.wide>span:first-child{flex:none}
+.tool.wide .wt{width:auto;height:auto;border-radius:0;background:none;display:block;color:var(--ink)}
+.tool.wide small{display:block;margin-top:2px;font-family:-apple-system,system-ui,sans-serif;font-size:12.5px;color:var(--gray)}
+.tour-in,.tour-seq{list-style:none;margin:0;padding:0}
+.tour-in li{display:flex;align-items:center;gap:10px;padding:8px 0}
+.tour-in li+li{border-top:1.5px dashed var(--line)}
+.tour-in .grow{flex:1;min-width:0}
+.tour-in .grow b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tour-in .grow span{display:block;color:var(--gray);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-family:var(--cute);font-size:15px}
+.num svg{width:16px;height:16px}
+.tour-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.tour-quick>span{font-size:13px;color:var(--gray);margin-right:2px}
+.tour-quick .chip{height:32px;padding:0 12px;font-size:14px;box-shadow:none;background:var(--well);color:var(--ink);max-width:100%}
+.tour-quick .chip svg{width:14px;height:14px;color:#E5484D}
+.tour-seq{margin-top:12px}
+.tour-seq .tp{display:flex;align-items:center;gap:10px;min-height:32px}
+.tour-seq .tp b{flex:1;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tour-seq .tp>span:not(.num){color:var(--gray);font-size:13px;white-space:nowrap}
+.tour-seq .tm{display:flex;align-items:center;gap:6px;margin-left:13px;padding:5px 0 5px 21px;border-left:2px dashed var(--line);color:var(--gray);font-size:13.5px}
+.tour-seq .tm svg{width:15px;height:15px}
+.tour-seq .start .num{background:var(--well);color:var(--ink)}
+.tour-out .meet-t{flex-direction:column;gap:2px}
+.tour-out .meet-t span{white-space:nowrap}
+/* 글꼴: 나눔손글씨 펜. 글자가 작게 그려져서 크기를 맞춘다 */
+body,button,input,textarea,select{font-family:var(--font,"Nanum Pen Script"),"Apple SD Gothic Neo",system-ui,sans-serif;font-size-adjust:var(--fsa,.68)}
+.chip small,.tool.wide small{font-family:inherit}
+/* 글씨체 고르기 */
+.fonts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fontpick{display:grid;gap:2px;padding:10px 12px;border-radius:16px;background:var(--well);border:2px solid transparent;text-align:left;font-size:18px;font-size-adjust:none}
+.fontpick small{font-size:14px;color:var(--gray);font-family:inherit}
+.fontpick[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
+/* 혼잡도 */
+.crowd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;padding:6px 10px;border-radius:12px;background:var(--well);font-weight:700;font-size:14px;width:fit-content}
+.crowd svg,.crowdline svg{width:16px;height:16px;flex:none}
+.crowd small{font-weight:400;color:var(--gray);font-size:12.5px}
+.crowd.calm,.crowdline.calm{color:#1E7B34}.crowd.mid,.crowdline.mid{color:#9A6700}.crowd.busy,.crowdline.busy{color:#C2410C}.crowd.full,.crowdline.full{color:#C0262D}
+[data-dark] .crowd.calm,[data-dark] .crowdline.calm{color:#5BD17A}[data-dark] .crowd.mid,[data-dark] .crowdline.mid{color:#F5C451}[data-dark] .crowd.busy,[data-dark] .crowdline.busy{color:#FF9A5C}[data-dark] .crowd.full,[data-dark] .crowdline.full{color:#FF7A7F}
+.crowdline{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700;margin-top:4px}
+.nocrowd{font-size:12.5px;opacity:.8}
+/* 언제 */
+.chip.when svg{width:16px;height:16px}
+.when-in{display:grid;gap:6px;margin:14px 0 4px;font-size:15px;color:var(--gray)}
+.when-in input{height:46px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;font-size:18px;font-size-adjust:none;font-family:-apple-system,system-ui,sans-serif}
+.whenbar{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:18px;background:var(--soft);margin-bottom:10px}
+.whenbar>svg{width:22px;height:22px;flex:none;color:var(--accent)}
+.whenbar>div{flex:1;min-width:0}
+.whenbar>div>b{display:block;font-size:16px}
+.whenbar span{color:var(--gray);font-size:14px}
+.whenbar span b{color:var(--ink)}
+.fontpick,.fontpick small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
