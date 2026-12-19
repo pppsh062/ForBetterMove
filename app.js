@@ -59,6 +59,7 @@ const ICON = {
   people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.2c3 .1 6 2 6 5.8"/></svg>',
   bookmark: '<svg viewBox="0 0 24 24"><path d="M6 3.5h12V21l-6-4.2L6 21z"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  exit: '<svg viewBox="0 0 24 24"><path d="M13 4h6v16h-6M3 12h11M10 8l4 4-4 4"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>',
 };
 
@@ -91,10 +92,14 @@ const BASE = { bus: '#2F6DB5', subway: '#4A5160', train: '#6B5BA8', tram: '#C25E
 const inKorea = p => p && p.lat > 33 && p.lat < 39 && p.lon > 124 && p.lon < 132;
 const inLondon = p => p && hav([p.lat, p.lon], [51.5074, -0.1278]) < 60000;
 const kindOf = (m, korea) => /SUBWAY|METRO/.test(m) ? 'subway' : /RAIL|SUBURBAN/.test(m) ? 'train' : m === 'TRAM' ? (korea ? 'bus' : 'tram') : /BUS|COACH/.test(m) ? 'bus' : m === 'FERRY' ? 'ferry' : 'other';
-const lineName = l => String(l.routeShortName || l.displayName || l.routeLongName || '?').replace(/^서울/, '').trim();
+// 영국 철도는 짧은 이름 자리에 열차 번호(XR342100 같은)를 준다: 그럴 땐 노선 이름(Elizabeth line)이나 운영사 이름을 쓴다
+const trainCode = sn => /^[A-Z]{1,3}\s?\d{3,}$/.test(sn) || /^\d{4,}$/.test(sn) || /^[A-Z]{2}\d{2,}\s\d{3,}$/.test(sn);
+const lineName = l => { const sn = String(l.routeShortName || '').trim(), ln = String(l.routeLongName || '').trim(), ag = String(l.agencyName || '').trim();
+  const n = !sn || trainCode(sn) || (sn === l.tripShortName && /\d{3}/.test(sn)) ? (ln && !trainCode(ln) ? ln : ag && !/^(London Underground|Transport for London|TfL)/i.test(ag) ? ag : l.displayName || sn || '?') : sn;
+  return String(n).replace(/^서울/, '').replace(/^London Overground\s*/i, '').trim() || '?'; };
 function colorOf(l, k, place) {
   if (/^[0-9a-f]{6}$/i.test(l.routeColor || '')) return '#' + l.routeColor;
-  const n = (l.routeShortName || l.routeLongName || '').toLowerCase().replace(/ line$/, '');
+  const n = lineName(l).toLowerCase().replace(/ line$/, '');
   if (inLondon(place)) { if (TUBE[n]) return TUBE[n]; if (k === 'bus') return '#DC241F'; }
   if (inKorea(place)) {
     const s = Object.entries(SEOUL).find(([x]) => (l.routeShortName || '').includes(x)); if (s) return s[1];
@@ -380,6 +385,50 @@ function fireAlert(key, title, say) {
   if (document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('ForBetterMove', { body: title, tag: 'fbm-alert', renotify: true, icon: 'icon-180.png' })).catch(() => {});
 }
 // 타고 있는 구간에서: 내릴 곳 한 정거장 전, 그리고 거의 다 왔을 때
+// ---------- 지하철·기차에서 내린 뒤 나갈 출구 (OpenStreetMap 역 출구 + 걸어갈 방향) ----------
+const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// 역 출구는 잘 바뀌지 않으니 이 기기에 기억해 두고, 한 경로의 역들을 한 번에 묻는다 (서버가 붐벼서 느릴 때가 많다)
+const EXK = 'fbm.exits';
+let exitStore; try { exitStore = JSON.parse(localStorage.getItem(EXK) || '{}'); } catch { exitStore = {}; }
+const skey = p => p[0].toFixed(4) + ',' + p[1].toFixed(4);
+async function fetchExits(pts) {
+  const need = pts.filter(p => !(skey(p) in exitStore));
+  if (need.length) {
+    const q = `[out:json][timeout:25];(${need.map(p => `node(around:250,${p[0].toFixed(5)},${p[1].toFixed(5)})[railway~"^(subway_entrance|train_station_entrance)$"];`).join('')});out 300;`;
+    let els = null;
+    for (const h of OVERPASS) { try {
+      const r = await fetch(h, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout?.(28000) });
+      if (!r.ok) continue; els = (await r.json()).elements || []; break;
+    } catch {} }
+    if (!els) return pts.map(p => exitStore[skey(p)] || null);
+    for (const p of need) exitStore[skey(p)] = els.filter(e => hav(p, [e.lat, e.lon]) < 250).map(e => ({ lat: e.lat, lon: e.lon, ref: e.tags?.ref || '', name: e.tags?.name || '' }));
+    const ks = Object.keys(exitStore); for (const k of ks.slice(0, Math.max(0, ks.length - 300))) delete exitStore[k];
+    try { localStorage.setItem(EXK, JSON.stringify(exitStore)); } catch {}
+  }
+  return pts.map(p => exitStore[skey(p)] || null);
+}
+const DIR8 = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+const bearing = (a, b) => { const y = Math.sin((b[1] - a[1]) * R) * Math.cos(b[0] * R), x = Math.cos(a[0] * R) * Math.sin(b[0] * R) - Math.sin(a[0] * R) * Math.cos(b[0] * R) * Math.cos((b[1] - a[1]) * R); return (Math.atan2(y, x) / R + 360) % 360; };
+const dir8 = (a, b) => DIR8[Math.round(bearing(a, b) / 45) % 8] + '쪽';
+async function annotateExits(it) {
+  if (!it) return false;
+  // 출구가 필요한 곳: 지하철·기차에서 내려 목적지로 걷거나, 버스로 갈아타러 걷거나, 400 m 넘게 걸을 때 (역 안 갈아타기는 뺀다)
+  const legs = it.legs.map((l, i) => ({ l, i, w: it.legs[i + 1], nx: it.legs[i + 2] })).filter(({ l, i, w, nx }) => !l.walk && !l.exitDone && !['bus', 'tram', 'ferry'].includes(l.k)
+    && w?.walk && w.pts?.length && (i + 1 === it.legs.length - 1 || ['bus', 'tram'].includes(nx?.k) || (w.distance || 0) > 400));
+  if (!legs.length) return false;
+  const st = legs.map(({ l }) => l.pts[l.pts.length - 1]), all = await fetchExits(st);
+  legs.forEach(({ l, i, w }, j) => {
+    l.exitDone = true;
+    const s0 = st[j], aim = w.pts.find(p => hav(s0, p) > 150) || w.pts[w.pts.length - 1], end = w.pts[w.pts.length - 1];
+    const ex = (all[j] || []).filter(e => hav(s0, [e.lat, e.lon]) < 220), score = e => hav([e.lat, e.lon], aim) + .5 * hav([e.lat, e.lon], end);
+    const e = ex.length ? ex.reduce((a, b) => score(b) < score(a) ? b : a) : null, korea = inKorea({ lat: s0[0], lon: s0[1] });
+    const nm = !e ? '' : e.name ? (e.ref && !e.name.includes(e.ref) ? (korea ? `${e.ref}번 출구 · ` : `Exit ${e.ref} · `) : '') + e.name : e.ref ? (korea ? `${e.ref}번 출구` : `Exit ${e.ref}`) : '';
+    const from = e ? [e.lat, e.lon] : s0;
+    l.exit = { name: nm, dir: dir8(from, aim), m: Math.max(10, Math.round(hav(from, end) / 10) * 10), known: !!all[j] };
+  });
+  return true;
+}
+const exitTxt = l => !l.exit ? '' : l.exit.name ? `${l.exit.name} 쪽으로 나가세요 · 나와서 ${l.exit.dir}으로 ${dist(l.exit.m)}` : `역에서 나와 ${l.exit.dir}으로 걸어요 · ${dist(l.exit.m)}`;
 function checkAlerts(st) {
   const { idx, along, off, it } = st, leg = it.legs[idx];
   if (off || !leg || leg.walk || along < leg.d0 - 5) return;
@@ -390,7 +439,8 @@ function checkAlerts(st) {
   const thenSay = nxt ? `. 내려서 ${nxt.name}${nxt.k === 'bus' ? '번 버스' : ''}로 갈아타세요` : '';
   const altSay = leg.dis?.alt ? '. 우회 운행이라 원래 정류장에 서지 않아요' : '';
   if (left <= 1 && T - along > 150) fireAlert('pre' + idx, `다음 정거장 ${stop}에서 내려요${then}`, `다음 정거장, ${stop}에서 내리세요${altSay}${thenSay}`);
-  if (T - along <= 150) { live.fired.add('pre' + idx); fireAlert('now' + idx, `지금 ${stop}에서 내려요${then}`, `이번 정거장, ${stop}입니다. 지금 내리세요${altSay}${thenSay}`); }
+  const ex = leg.exit ? (leg.exit.name ? `. 내려서 ${leg.exit.name.replace(/^Exit (\d+)/, '$1번 출구')} 쪽으로 나가세요` : `. 역에서 나와 ${leg.exit.dir}으로 가세요`) : '';
+  if (T - along <= 150) { live.fired.add('pre' + idx); fireAlert('now' + idx, `지금 ${stop}에서 내려요${then}${leg.exit?.name ? ' · ' + leg.exit.name.split(',')[0] : ''}`, `이번 정거장, ${stop}입니다. 지금 내리세요${altSay}${thenSay}${ex}`); }
 }
 
 // ---------- 런던 우회 운행·정류장 폐쇄 (TfL 공개 API, 키 없이) ----------
@@ -519,6 +569,7 @@ function pastTrips(p, title) {
 
 // ---------- 실시간 이동 ----------
 function startLive() {
+  annotateExits(current());
   const it = current(); if (!it) return;
   const o = origin();
   live = { it, last: 0, fired: new Set(), banner: null, t0: Date.now(), fromP: o ? { name: S.from.type === 'here' ? '출발한 곳' : S.from.name, lat: +o.lat.toFixed(5), lon: +o.lon.toFixed(5) } : null }; follow = true;
@@ -645,6 +696,7 @@ function detail(it) {
       <b>${lineBadge(l, true)} ${l.headsign ? esc(l.headsign) + ' 방면' : ''}</b>
       <span class="sub">${hm(l.s)} <b style="display:inline">${esc(l.from.name)}</b> 승차${l.realTime ? ' · 실시간' : ''}${l.s > now ? ` · ${mins(l.s - now)}분 후` : ''}</span>
       <span class="sub">${n}정거장 · ${dur(l.e - l.s)} · ${hm(l.e)} ${esc(l.to.name)} 하차</span>
+      ${l.exit ? `<span class="exitline">${ICON.exit}${esc(exitTxt(l))}</span>` : ''}
       ${crowdTag(l)}${l.k === 'bus' && inLondon(plans?.o) ? '<span class="sub nocrowd">버스 안 혼잡도는 TfL이 공개하지 않아요</span>' : ''}
       ${disBox(l)}
       ${n > 1 ? `<details class="stops"><summary>지나가는 정류장 ${n - 1}곳</summary><ol>${l.intermediateStops.map(st => `<li${st.closed ? ' class="closed"' : ''}><span>${st.arrival ? hm(Date.parse(st.arrival)) : ''}</span>${esc(st.name)}${st.closed ? ' · 안 섬' : ''}</li>`).join('')}</ol></details>` : ''}
@@ -682,7 +734,7 @@ function render() {
   }
   if (!plans || plans.loading) { body.innerHTML = `<div class="empty">${MASCOT(true)}<div class="say">길 찾는 중…</div></div>`; return; }
   if (plans.error) { body.innerHTML = `<div class="empty">${MASCOT(false)}<div class="say">경로 서버에 연결하지 못했어요</div><button class="btn primary" data-act="replan">${ICON.refresh}다시 시도</button></div>`; return; }
-  if (view === 'detail' && current()) { body.innerHTML = detail(current()); if (live) updateLive(); return; }
+  if (view === 'detail' && current()) { const it = current(); body.innerHTML = detail(it); if (live) updateLive(); annotateExits(it).then(ch => { if (ch && view === 'detail' && current() === it) render(); }); return; }
   const L = listFor(S.mode);
   if (!L.length) {
     const why = { mine: S.stars.length ? `내 노선(${S.stars.join(', ')})이 들어간 경로가 지금은 없어요` : '내 노선이 없어요. 경로의 노선을 눌러 추가하세요', rail: '지하철·기차로만 가는 경로가 없어요', bus: '버스로만 가는 경로가 없어요' }[S.mode] || '지금 갈 수 있는 경로가 없어요';
