@@ -389,3 +389,7 @@ body,button,input,textarea,select{font-family:var(--font,"Nanum Pen Script"),"Ap
 .whenbar.off>svg{color:var(--gray)}
 .esttag{display:flex;align-items:center;gap:4px;color:var(--gray)}
 .esttag svg{width:14px;height:14px;flex:none}
+.memo textarea{width:100%;resize:vertical}
+.memo-ok{font-style:normal;font-size:13px;color:var(--accent);margin-left:6px}
+.memo-snip{display:flex!important;align-items:center;gap:4px;color:var(--accent)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.memo-snip svg{width:13px;height:13px;flex:none}
