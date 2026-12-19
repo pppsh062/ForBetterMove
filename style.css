@@ -276,3 +276,9 @@ button[disabled]{opacity:.45;pointer-events:none}
 .check{display:flex;align-items:center;gap:8px;margin:6px 0 4px;font-weight:600}
 .check svg{width:18px;height:18px;color:#F0436A}
 .check input{width:20px;height:20px;accent-color:#F0436A}
+.live .bellbtn{margin-left:auto;width:36px;height:36px;color:var(--accent)}
+.live .bellbtn[aria-pressed=false]{color:var(--gray)}
+.live .bellbtn+.stop{margin-left:0}
+.alertbar{display:flex;align-items:center;gap:10px;margin:8px 0 2px;padding:12px 14px;border-radius:16px;background:var(--pin);color:#fff;font-size:16px;line-height:1.35;animation:alertpop .5s ease 2}
+.alertbar svg{width:24px;height:24px;flex:none;stroke:#fff}
+@keyframes alertpop{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}

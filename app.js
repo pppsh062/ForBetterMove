@@ -16,7 +16,7 @@ const DEF = {
   work: null,
   favs: [{ name: 'Boots 피카딜리', addr: 'Piccadilly Circus, London', lat: 51.5102, lon: -0.1347 }],
   recent: [], stars: ['1', 'N1'], mode: 'fast', units: 'auto', from: { type: 'here' }, to: null,
-  via: [], friend: null, notes: {}, loves: {}, theme: 'auto', gkey: '',
+  via: [], friend: null, notes: {}, loves: {}, alerts: true, theme: 'auto', gkey: '',
 };
 let S;
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { S = { ...DEF }; }
@@ -49,6 +49,8 @@ const ICON = {
   wifi: '<svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" class="fill"/></svg>',
   wc: '<svg viewBox="0 0 24 24"><rect x="6" y="10" width="12" height="11" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/><circle cx="12" cy="15.5" r="1.4" class="fill"/></svg>',
   heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9.2-9.3C1.6 7.4 3.8 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.4 0 5.6 3.4 4.4 6.7C19.5 15.4 12 20 12 20z"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
+  belloff: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 21h4M3 3l18 18"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>',
 };
@@ -326,10 +328,49 @@ function projectOn(p, legs) {
   return best;
 }
 
+// ---------- 내릴 곳·갈아탈 곳 알림 ----------
+// iPhone Safari는 진동을 지원하지 않아, 소리·음성·화면 알림을 함께 쓴다. 소리와 음성은 사용자가 버튼을 누를 때 먼저 깨워 둬야 나온다
+let actx = null;
+function primeAlerts() {
+  if (!S.alerts) return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch {}
+  try { const u = new SpeechSynthesisUtterance('안내를 시작해요'); u.lang = 'ko-KR'; u.volume = .6; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+  if (window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+}
+function beep() {
+  if (!actx) return;
+  try { actx.resume?.(); const t0 = actx.currentTime;
+    [0, .28].forEach((d, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'sine'; o.frequency.value = i ? 1046 : 784;
+      g.gain.setValueAtTime(0, t0 + d); g.gain.linearRampToValueAtTime(.35, t0 + d + .02); g.gain.exponentialRampToValueAtTime(.001, t0 + d + .25);
+      o.connect(g).connect(actx.destination); o.start(t0 + d); o.stop(t0 + d + .26); }); } catch {}
+}
+function fireAlert(key, title, say) {
+  if (!live || live.fired.has(key)) return;
+  live.fired.add(key);
+  live.banner = { title, until: Date.now() + 15000 };
+  if (!S.alerts) return;
+  navigator.vibrate?.([400, 150, 400]);
+  beep();
+  try { const u = new SpeechSynthesisUtterance(say); u.lang = 'ko-KR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+  if (document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('ForBetterMove', { body: title, tag: 'fbm-alert', renotify: true, icon: 'icon-180.png' })).catch(() => {});
+}
+// 타고 있는 구간에서: 내릴 곳 한 정거장 전, 그리고 거의 다 왔을 때
+function checkAlerts(st) {
+  const { idx, along, off, it } = st, leg = it.legs[idx];
+  if (off || !leg || leg.walk || along < leg.d0 - 5) return;
+  const left = (leg.stopAlong || []).filter(a => a > along + 30).length + 1;
+  const nxt = it.legs.slice(idx + 1).find(l => !l.walk), stop = leg.to.name;
+  const then = nxt ? ` · ${nxt.name} 갈아타기` : '';
+  const thenSay = nxt ? `. 내려서 ${nxt.name}${nxt.k === 'bus' ? '번 버스' : ''}로 갈아타세요` : '';
+  if (left <= 1 && leg.d1 - along > 150) fireAlert('pre' + idx, `다음 정거장 ${stop}에서 내려요${then}`, `다음 정거장, ${stop}에서 내리세요${thenSay}`);
+  if (leg.d1 - along <= 150) { live.fired.add('pre' + idx); fireAlert('now' + idx, `지금 ${stop}에서 내려요${then}`, `이번 정거장, ${stop}입니다. 지금 내리세요${thenSay}`); }
+}
+
 // ---------- 실시간 이동 ----------
 function startLive() {
   const it = current(); if (!it) return;
-  live = { it, last: 0 }; follow = true; $('#locBtn').classList.add('on');
+  live = { it, last: 0, fired: new Set(), banner: null }; follow = true; $('#locBtn').classList.add('on');
+  primeAlerts();
   if (!here) toast('위치를 기다리는 중이에요');
   setSheet('mini'); render(); updateLive();
   if (here) map.setView([here.lat, here.lon], 16);
@@ -356,6 +397,8 @@ function updateLive() {
   const st = liveState();
   if (st.wait) { box.innerHTML = `<div class="head"><span class="pct">–</span><span class="left">위치를 기다리는 중</span><button class="stop" data-act="stop">안내 끝</button></div><div class="bar"><i style="width:0"></i></div>`; return; }
   const { pct, leftM, off, idx, along, endDist, now, it } = st, r = rough();
+  checkAlerts(st);
+  const bn = live.banner && live.banner.until > now ? `<div class="alertbar" role="alert">${ICON.bell}<b>${esc(live.banner.title)}</b></div>` : '';
   const leg = it.legs[idx];
   let big = '', txt = '', sub = '', link = '';
   if (endDist < 40) { big = '도착'; txt = esc(S.to.name) + '에 도착했어요'; }
@@ -375,9 +418,9 @@ function updateLive() {
     const nx = stopMarks.find(s => s.leg === leg && s.along > along + 30);
     big = leftStops + '정거장';
     txt = `${lineBadge(leg, true)} <b>${esc(leg.to.name)}</b>에서 하차`;
-    sub = `${leftStops > 1 && nx ? `다음 정류장 <b style="display:inline">${esc(nx.name)}</b> · ` : leftStops === 1 ? '<b style="color:var(--pin)">다음에 내려요</b> · ' : ''}${hm(leg.e)} 도착 예정 · ${mins(leg.e - now)}분 남음`;
+    sub = `${leftStops > 1 && nx ? `다음 정류장 <b style="display:inline">${esc(nx.name)}</b> · ` : leftStops === 1 ? `<b style="color:var(--pin)">${leg.d1 - along <= 150 ? '지금 내려요' : '다음에 내려요'}</b> · ` : ''}${hm(leg.e)} 도착 예정 · ${mins(leg.e - now)}분 남음`;
   }
-  box.innerHTML = `<div class="head"><span class="pct">${pct}%</span><span class="left">${dist(leftM, r)} 남음 · ${hm(it.e)} 도착</span><button class="stop" data-act="stop">안내 끝</button></div>
+  box.innerHTML = `<div class="head"><span class="pct">${pct}%</span><span class="left">${dist(leftM, r)} 남음 · ${hm(it.e)} 도착</span><button class="icon-btn bellbtn" data-act="alerts" aria-pressed="${S.alerts}" aria-label="내릴 곳 알림 ${S.alerts ? '켜짐' : '꺼짐'}">${S.alerts ? ICON.bell : ICON.belloff}</button><button class="stop" data-act="stop">안내 끝</button></div>${bn}
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="목적지까지 진행"><i style="width:${pct}%"></i></div>
     <div class="next"><span class="big">${big}</span><span class="txt">${txt}${sub ? `<span class="s">${sub}</span>` : ''}${off ? '<span class="s">경로에서 벗어났어요 · 직선거리로 계산 중</span>' : ''}</span>${link}</div>`;
   if (view === 'detail') document.querySelectorAll('.step').forEach((el, i) => el.classList.toggle('now', i === idx));
@@ -838,6 +881,7 @@ document.addEventListener('click', e => {
   else if (act === 'meet') openMeet();
   else if (act === 'findMeet') findMeet();
   else if (act === 'notes') { $('#settings').hidden = true; openNotes(); }
+  else if (act === 'alerts') { S.alerts = !S.alerts; save(); if (S.alerts) primeAlerts(); toast(S.alerts ? '내릴 곳 알림을 켰어요' : '내릴 곳 알림을 껐어요'); updateLive(); }
   else if (act === 'loves') { $('#settings').hidden = true; openLoves(); }
   else if (act === 'foodRetry') { food.osm = null; renderFood(); loadFood(); }
   else if (act === 'delkey') { S.gkey = ''; save(); renderSettings(); }
