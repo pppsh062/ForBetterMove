@@ -385,3 +385,7 @@ body,button,input,textarea,select{font-family:var(--font,"Nanum Pen Script"),"Ap
 .grev[open] p{-webkit-line-clamp:unset;display:block}
 .exitline{display:flex;align-items:flex-start;gap:6px;margin-top:6px;padding:7px 10px;border-radius:12px;background:var(--soft);font-weight:700;font-size:14px;line-height:1.35}
 .exitline svg{width:17px;height:17px;flex:none;margin-top:1px;color:var(--accent)}
+.whenbar.off{background:var(--well)}
+.whenbar.off>svg{color:var(--gray)}
+.esttag{display:flex;align-items:center;gap:4px;color:var(--gray)}
+.esttag svg{width:14px;height:14px;flex:none}
