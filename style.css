@@ -393,3 +393,11 @@ body,button,input,textarea,select{font-family:var(--font,"Nanum Pen Script"),"Ap
 .memo-ok{font-style:normal;font-size:13px;color:var(--accent);margin-left:6px}
 .memo-snip{display:flex!important;align-items:center;gap:4px;color:var(--accent)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .memo-snip svg{width:13px;height:13px;flex:none}
+.sumbox{margin:-4px 0 8px}
+.sumline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sumline svg{width:16px;height:16px;flex:none;color:var(--accent)}
+.sumline b{font-weight:700}
+.linkbtn{background:none;border:0;padding:4px 2px;min-height:0;color:var(--accent);font:inherit;font-size:.9em;text-decoration:underline;cursor:pointer}
+.sumpts{margin:6px 0 0;padding:10px 12px 10px 28px;border-radius:12px;background:var(--soft);line-height:1.45}
+.sumpts li+li{margin-top:3px}
+.sumby{margin:6px 0 0}

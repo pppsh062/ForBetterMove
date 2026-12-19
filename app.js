@@ -16,7 +16,7 @@ const DEF = {
   work: null,
   favs: [{ name: 'Boots 피카딜리', addr: 'Piccadilly Circus, London', lat: 51.5102, lon: -0.1347 }],
   recent: [], stars: ['1', 'N1'], mode: 'fast', units: 'auto', from: { type: 'here' }, to: null,
-  via: [], friend: null, notes: {}, loves: {}, alerts: true, trips: [], theme: 'auto', gkey: '',
+  via: [], friend: null, notes: {}, loves: {}, alerts: true, trips: [], theme: 'auto', gkey: '', akey: '',
   tour: { stops: [], end: 'free' }, font: 'pen', fsize: 1,
 };
 let S;
@@ -60,6 +60,7 @@ const ICON = {
   bookmark: '<svg viewBox="0 0 24 24"><path d="M6 3.5h12V21l-6-4.2L6 21z"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   exit: '<svg viewBox="0 0 24 24"><path d="M13 4h6v16h-6M3 12h11M10 8l4 4-4 4"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>',
 };
 
@@ -898,7 +899,7 @@ async function runSearch(q, go) {
 const isFav = p => S.favs.some(f => Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f.lon - p.lon) < 1e-4);
 const enc = p => esc(JSON.stringify(p));
 function placeRow(p, icon, noStar) {
-  return `<div class="place"><button class="place" style="padding:0;min-height:0;flex:1" data-pick="${enc(p)}"><span class="pi">${ICON[icon]}</span><span class="pt"><b>${esc(p.name)}</b><span>${esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4)))}</span>${loveOf(p)?.memo ? `<span class="memo-snip">${ICON.note}${esc(loveOf(p).memo.replace(/\s+/g, ' '))}</span>` : ''}</span></button>
+  return `<div class="place"><button class="place" style="padding:0;min-height:0;flex:1" data-pick="${enc(p)}"><span class="pi">${ICON[icon]}</span><span class="pt"><b>${esc(p.name)}</b><span>${esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4)))}</span>${loveOf(p)?.memo ? `<span class="memo-snip">${loveOf(p).sum?.by === 'ai' ? ICON.spark : ICON.note}${esc(loveOf(p).sum?.line || loveOf(p).memo.replace(/\s+/g, ' '))}</span>` : ''}</span></button>
     ${noStar ? '' : `<button class="icon-btn" data-place="${enc(plain(p))}" aria-label="${esc(p.name)} 평점·리뷰·메뉴 보기">${ICON.info}</button>${wantBtn(p)}<button class="star ${isFav(p) ? 'on' : ''}" data-fav="${enc(p)}" aria-label="${isFav(p) ? '즐겨찾기에서 빼기' : '즐겨찾기에 추가'}">${ICON.star}</button>`}</div>`;
 }
 function savedList() {
@@ -1013,22 +1014,72 @@ let placeId = 0;
 function openPlace(p) {
   p = { ...plain(p), kind: p.kind }; const id = ++placeId;
   $('#search').hidden = true;
-  openTool('장소 정보', `<div class="set-sec"><h3>${esc(p.name)}</h3>${p.addr ? `<p class="note" style="margin:-6px 0 10px">${esc(p.addr)}</p>` : ''}
+  openTool('장소 정보', `<div class="set-sec"><h3>${esc(p.name)}</h3><div id="sumHere" data-k="${esc(nkey(p))}">${sumHtml(p)}</div>${p.addr ? `<p class="note" style="margin:-2px 0 10px">${esc(p.addr)}</p>` : ''}
     <div class="btn-row">${wantBtn(p, true)}${heartBtn(p, p.kind)}<button class="btn primary" data-pick-to="${enc(plain(p))}">${ICON.go}길찾기</button></div></div>
     ${memoBox(p)}
     <div id="gInfo">${S.gkey ? `<div class="empty">${MASCOT(true)}<div class="say">Google 평점과 리뷰를 받는 중…</div></div>` : gNoKey(p)}</div>
     ${loveCard(p)}${pastTrips(p, '다녀온 기록')}`);
   if (S.gkey) loadPlace(p, id);
+  if (memoSrc(loveOf(p))) summarize(p); // 예전 메모도 정리가 없거나 옛것이면 새로 정리
 }
 // 내 메모: 장소마다 자유롭게 적어 두는 글. 쓰는 대로 이 기기에 저장된다
 const memoBox = p => { const v = loveOf(p); return `<div class="set-sec memo"><label class="fld"><span>${ICON.note}내 메모 <em id="memoOk" class="memo-ok" hidden>저장됨</em></span>
   <textarea id="memoText" rows="3" data-memo="${enc({ ...plain(p), kind: p.kind })}" placeholder="예: 창가 자리 좋음 · 수요일 휴무 · 친구 생일에 다시 오기">${esc(v?.memo || '')}</textarea></label>
   ${v?.memoAt ? `<p class="note" style="margin:4px 0 0">${new Date(v.memoAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 고침</p>` : ''}</div>`; };
-let memoTimer = null;
+// ---------- 메모 AI 정리: 한 줄 요약 + 핵심 정리 ----------
+// 키가 있으면 Claude가 정리하고, 없거나 실패하면 휴대폰 안에서 문장을 나눠 간단히 정리한다
+const memoSrc = v => [v?.memo, v?.review].filter(Boolean).join('\n').trim();
+const hashStr = t => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
+function localSum(t) {
+  const parts = t.split(/\n+|(?<=[.!?。])\s+|\s*[·•|]\s*|(?<=요|다|음|함|좋아|있어)[,.]?\s+(?=\S)/).map(x => x.replace(/^(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(x => x.length > 1);
+  const uniq = [...new Set(parts)].slice(0, 6);
+  const line = (uniq[0] || t).slice(0, 34) + ((uniq[0] || t).length > 34 ? '…' : '') + (uniq.length > 1 ? ` 외 ${uniq.length - 1}가지` : '');
+  return { line, points: uniq, by: 'local' };
+}
+let anthropicMod = null;
+async function claudeSum(p, t) {
+  anthropicMod ??= import('https://esm.sh/@anthropic-ai/sdk');
+  const { default: Anthropic } = await anthropicMod;
+  // 사용자가 직접 넣은 자기 키로, 이 기기에서 Anthropic에 바로 보낸다
+  const client = new Anthropic({ apiKey: S.akey, dangerouslyAllowBrowser: true });
+  const res = await client.beta.messages.create({
+    model: 'claude-opus-5-5', max_tokens: 2000,
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: { type: 'object', additionalProperties: false, required: ['line', 'points'],
+      properties: { line: { type: 'string' }, points: { type: 'array', items: { type: 'string' } } } } } },
+    system: '너는 여행자가 장소에 남긴 개인 메모를 정리한다. 메모에 있는 사실만 쓰고 지어내지 않는다. line: 장소 이름 아래에 붙일 한국어 한 줄 요약, 30자 이내, 가장 쓸모 있는 정보 먼저. points: 핵심 정리 2~6개, 각각 짧은 한국어 명사형 문장(예: "금요일 밤 10시까지 영업"). 비밀번호·카드번호 같은 민감한 값은 그대로 옮기지 말고 "비밀번호 메모 있음"처럼 쓴다.',
+    messages: [{ role: 'user', content: `장소: ${p.name}${p.addr ? ' (' + p.addr + ')' : ''}\n메모:\n${t}` }],
+  });
+  if (res.stop_reason === 'refusal') throw new Error('refused');
+  const txt = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  const j = JSON.parse(txt);
+  if (!j.line) throw new Error('empty');
+  return { line: String(j.line).slice(0, 60), points: (j.points || []).map(String).slice(0, 8), by: 'ai' };
+}
+const sumBusy = new Set();
+async function summarize(p, force) {
+  const k = nkey(p), v = S.loves[k], t = memoSrc(v);
+  if (!t) { if (v?.sum) setLove(p, { sum: null }); return null; }
+  const h = hashStr(t);
+  if (!force && v.sum?.h === h && v.sum.by === 'ai') return v.sum; // 휴대폰 정리는 가벼워서 열 때마다 새로 한다
+  if (sumBusy.has(k)) return v.sum; sumBusy.add(k);
+  let sum = null;
+  if (S.akey && navigator.onLine) { try { sum = await claudeSum(p, t); } catch (e) { console.warn('AI 정리 실패', e); toast('AI 정리를 못 해서 간단히 정리했어요'); } }
+  sum ??= localSum(t);
+  sum.h = h; sum.at = Date.now(); sumBusy.delete(k);
+  if (memoSrc(S.loves[k]) === t) setLove(p, { sum });
+  showSum(p);
+  return sum;
+}
+const sumHtml = (p, open) => { const s = loveOf(p)?.sum; if (!s) return ''; return `<div class="sumbox"><div class="sumline">${s.by === 'ai' ? ICON.spark : ICON.note}<b>${esc(s.line)}</b>${s.points?.length ? `<button class="linkbtn" data-sumopen aria-expanded="${!!open}">${open ? '접기' : '자세히 보기'}</button>` : ''}</div>
+  <ul class="sumpts" ${open ? '' : 'hidden'}>${(s.points || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>${open ? `<p class="note sumby">${s.by === 'ai' ? 'Claude가 내 메모를 정리했어요' : '휴대폰 안에서 간단히 정리했어요' + (S.akey ? '' : ' · 설정에서 Claude 키를 넣으면 AI가 정리해요')}</p>` : ''}</div>`; };
+function showSum(p) { const b = $('#sumHere'); if (b && b.dataset.k === nkey(p)) { const open = b.querySelector('[data-sumopen]')?.getAttribute('aria-expanded') === 'true'; b.innerHTML = sumHtml(p, open); } }
+let memoTimer = null, sumTimer = null;
+document.addEventListener('focusout', e => { const t = e.target; if (t.id === 'memoText' && t.value.trim()) { clearTimeout(sumTimer); setTimeout(() => summarize(JSON.parse(t.dataset.memo)), 600); } });
 document.addEventListener('input', e => {
   const t = e.target; if (t.id !== 'memoText') return;
   clearTimeout(memoTimer);
-  memoTimer = setTimeout(() => { const p = JSON.parse(t.dataset.memo), m = t.value.trim(); setLove(p, { memo: m, memoAt: m ? Date.now() : 0 }); const ok = $('#memoOk'); if (ok) { ok.hidden = false; clearTimeout(ok._t); ok._t = setTimeout(() => ok.hidden = true, 1500); } }, 500);
+  memoTimer = setTimeout(() => { const p = JSON.parse(t.dataset.memo), m = t.value.trim(); setLove(p, { memo: m, memoAt: m ? Date.now() : 0 }); clearTimeout(sumTimer); sumTimer = setTimeout(() => summarize(p), 2500); const ok = $('#memoOk'); if (ok) { ok.hidden = false; clearTimeout(ok._t); ok._t = setTimeout(() => ok.hidden = true, 1500); } }, 500);
 });
 const gMenuQ = p => `https://www.google.com/search?q=${encodeURIComponent(p.name + ' ' + (p.addr || '').split(',').slice(-2).join(' ') + ' menu best dishes')}`;
 const gNoKey = p => `<div class="set-sec"><h3>${ICON.star} Google 평점·리뷰</h3><p class="note">Google 지도에서 이 장소의 평점, 리뷰, 메뉴 사진을 열어 볼 수 있어요.</p>
@@ -1093,7 +1144,7 @@ function openLoves() {
   openTool('하트 장소', `<div class="seg">${tabs.map(([k, n]) => `<button data-lovetab="${k}" aria-pressed="${lovesTab === k}">${n}</button>`).join('')}</div>
     <div class="btn-row"><button class="btn primary" data-setplace="love">${ICON.plus}장소 찾아서 하트·리뷰</button></div>
     <div class="spots">${all.length ? all.map(v => `<div class="spot"><button class="spot-main" ${v.memo && !v.rate && !v.review && !v.heart ? `data-place="${enc({ ...v.p, kind: v.kind })}"` : `data-love="${enc(v.p)}"`}><span class="pi">${ICON[v.kind === 'restaurant' ? 'food' : v.kind === 'cafe' ? 'cafe' : 'pin']}</span>
-      <span class="pt"><b>${esc(v.p.name)}</b><span>${[v.want ? '가볼 곳' : '', v.rate ? starsTxt(v.rate) : '', v.memo ? '메모: ' + v.memo.replace(/\s+/g, ' ') : '', v.review ? v.review.replace(/\s+/g, ' ') : v.want || v.memo ? '' : '리뷰 쓰기'].filter(Boolean).map(esc).join(' · ')}</span></span></button>
+      <span class="pt"><b>${esc(v.p.name)}</b><span>${[v.want ? '가볼 곳' : '', v.rate ? starsTxt(v.rate) : '', v.memo ? '메모: ' + (v.sum?.line || v.memo.replace(/\s+/g, ' ')) : '', v.review ? v.review.replace(/\s+/g, ' ') : v.want || v.memo ? '' : '리뷰 쓰기'].filter(Boolean).map(esc).join(' · ')}</span></span></button>
       ${wantBtn({ ...v.p, kind: v.kind })}${heartBtn(v.p, v.kind)}<button class="icon-btn" data-pick-to="${enc(v.p)}" aria-label="${esc(v.p.name)}로 길찾기">${ICON.go}</button></div>`).join('')
     : `<div class="empty">${MASCOT(false)}<div class="say">${lovesTab === 'memo' ? '아직 메모한 곳이 없어요' : lovesTab === 'want' ? '아직 가볼 곳이 없어요' : '아직 하트한 곳이 없어요'}</div><div class="note">${lovesTab === 'memo' ? '장소를 검색해 ⓘ를 누르면 메모를 남길 수 있어요' : lovesTab === 'want' ? '검색 결과나 카페·식당 목록에서 책갈피를 누르면 여기 모여요' : '카페·식당 목록에서 ♡를 누르면 여기 모여요'}</div></div>`}</div>`);
 }
@@ -1340,9 +1391,12 @@ function renderSettings() {
     <div class="set-row">${pi('heart')}<div class="grow"><b>하트 ${Object.values(S.loves).filter(v => v.heart).length}곳 · 리뷰 ${Object.values(S.loves).filter(v => v.rate || v.review).length}개</b><span>내가 좋아하는 카페·식당</span></div><button class="btn small" data-act="loves">보기</button></div></div>
   <div class="set-sec"><h3>Google 평점 (선택)</h3><p class="note" style="margin-top:0">Google Places API 키를 넣으면 카페·식당의 Google 평점 순 목록을 앱 안에서 보여 줘요. 키는 이 기기에만 저장되고 Google에만 보내져요. 키가 없어도 Google 지도 링크로 평점을 볼 수 있어요.</p>
     ${S.gkey ? `<div class="set-row"><div class="grow"><b>키 저장됨</b><span>····${esc(S.gkey.slice(-4))}</span></div><button class="btn small" data-act="delkey">지우기</button></div>` : `<form class="add" id="gkeyForm"><input id="gkeyIn" type="password" placeholder="API 키 붙여넣기" aria-label="Google Places API 키" autocomplete="off"><button class="btn primary">저장</button></form>`}</div>
+  <div class="set-sec"><h3>AI 메모 정리 (선택)</h3><p class="note" style="margin-top:0">Claude API 키를 넣으면 장소 메모를 Claude가 읽고 한 줄 요약과 핵심 정리로 바꿔 줘요. 키는 이 기기에만 저장되고 Anthropic에만 보내져요. 사용한 만큼 API 요금이 나가요. 키가 없으면 휴대폰 안에서 간단히 정리해요.</p>
+    ${S.akey ? `<div class="set-row"><div class="grow"><b>키 저장됨</b><span>····${esc(S.akey.slice(-4))}</span></div><button class="btn small" data-act="delakey">지우기</button></div>` : `<form class="add" id="akeyForm"><input id="akeyIn" type="password" placeholder="Claude API 키 붙여넣기" aria-label="Claude API 키" autocomplete="off"><button class="btn primary">저장</button></form>`}</div>
   <div class="set-sec"><h3>거리 단위</h3><div class="seg">${[['auto', '자동'], ['km', 'km · m'], ['mi', 'mi · ft']].map(([u, n]) => `<button data-units="${u}" aria-pressed="${S.units === u}">${n}</button>`).join('')}</div></div>
   <div class="set-sec"><h3>정보</h3><p class="note">경로: Transitous (유럽·미주·한국 등 공개 시간표와 실시간 정보). 요금은 런던·파리·브뤼셀·뉴욕·수도권의 2025년 교통카드 요금으로 어림한 값이에요. 카페·식당: OpenStreetMap. 장소 검색: Photon·OpenStreetMap, 영국 우편번호 postcodes.io. 지도: OpenStreetMap.<br>집·회사·즐겨찾기는 이 기기에만 저장돼요. 경로를 찾을 때 출발·도착 좌표가 경로 서버로, 검색어가 검색 서버로 보내져요.</p>
   <button class="btn" data-act="reset" style="margin-top:8px">모든 설정 지우기</button></div>`;
+  const af = $('#akeyForm'); if (af) af.onsubmit = e => { e.preventDefault(); const v = $('#akeyIn').value.trim(); if (v) { S.akey = v; save(); renderSettings(); toast('키를 저장했어요'); } };
   const gf = $('#gkeyForm'); if (gf) gf.onsubmit = e => { e.preventDefault(); const v = $('#gkeyIn').value.trim(); if (v) { S.gkey = v; save(); renderSettings(); toast('키를 저장했어요'); } };
   $('#starForm').onsubmit = e => { e.preventDefault(); const v = $('#starIn').value.trim(); if (v && !S.stars.some(s => norm(s) === norm(v))) { S.stars.push(v); save(); renderSettings(); render(); } };
 }
@@ -1369,6 +1423,7 @@ document.addEventListener('click', e => {
   if (t.hasAttribute('data-close')) { t.closest('.panel').hidden = true; return; }
   if (d.mode) { S.mode = d.mode; save(); if (d.mode === 'bus' && plans?.list && !plans.busMore) { plan(); return; } const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list'; render(); drawRoute(); if (current()) fitRoute(); return; }
   if (d.key) { if (selKey === d.key) { view = 'detail'; render(); } else { selKey = d.key; render(); drawRoute(); fitRoute(); } return; }
+  if ('sumopen' in d) { const b = $('#sumHere'), open = t.getAttribute('aria-expanded') !== 'true', p = Object.values(S.loves).find(v => nkey(v.p) === b?.dataset.k)?.p; if (p) b.innerHTML = sumHtml(p, open); return; }
   if (d.pick) { pick(d.pick === 'here' ? 'here' : JSON.parse(d.pick)); return; }
   if (d.fav) { const p = JSON.parse(d.fav); S.favs = isFav(p) ? S.favs.filter(f => !(Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f.lon - p.lon) < 1e-4)) : [...S.favs, p]; save(); t.classList.toggle('on', isFav(p)); toast(isFav(p) ? '즐겨찾기에 추가했어요' : '즐겨찾기에서 뺐어요'); return; }
   if (d.quick) { const p = d.quick === 'home' ? S.home : d.quick === 'work' ? S.work : S.favs[+d.quick.slice(3)]; if (p) setTo({ ...p }); return; }
@@ -1404,7 +1459,7 @@ document.addEventListener('click', e => {
   if (d.love) { openLove(JSON.parse(d.love)); return; }
   if (d.rate) { const n = +d.rate; document.querySelectorAll('[data-rate]').forEach(b => { b.classList.toggle('on', +b.dataset.rate <= n); b.setAttribute('aria-checked', +b.dataset.rate === n); }); $('.rate-pick').dataset.v = n; return; }
   if (d.savelove) { const p = JSON.parse(d.savelove), pick = $('.rate-pick'), cur = loveOf(p)?.rate || 0;
-    setLove(p, { rate: pick.dataset.v ? +pick.dataset.v : cur, review: $('#lvText').value.trim(), day: $('#lvDay').value, heart: $('#lvHeart').checked });
+    setLove(p, { rate: pick.dataset.v ? +pick.dataset.v : cur, review: $('#lvText').value.trim(), day: $('#lvDay').value, heart: $('#lvHeart').checked }); if (memoSrc(loveOf(p))) summarize(p);
     toast('리뷰를 저장했어요'); openLoves(); if (view === 'detail') render(); return; }
   if (d.dellove) { delete S.loves[nkey(JSON.parse(d.dellove))]; save(); drawEnds(); toast('지웠어요'); openLoves(); if (view === 'detail') render(); return; }
   if (d.lovetab) { lovesTab = d.lovetab; openLoves(); return; }
@@ -1435,6 +1490,7 @@ document.addEventListener('click', e => {
   else if (act === 'loves') { $('#settings').hidden = true; openLoves(); }
   else if (act === 'foodRetry') { food.osm = null; renderFood(); loadFood(); }
   else if (act === 'delkey') { S.gkey = ''; save(); renderSettings(); }
+  else if (act === 'delakey') { S.akey = ''; save(); renderSettings(); }
   else if (act === 'reset') { if (t.dataset.sure) { localStorage.removeItem(KEY); location.reload(); } else { t.dataset.sure = 1; t.textContent = '한 번 더 누르면 지워져요'; } }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.panel').forEach(p => p.hidden = true); });
