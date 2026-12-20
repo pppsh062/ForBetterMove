@@ -25,6 +25,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 
 // ---------- 아이콘 ----------
 const ICON = {
+  find: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   bus: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 18v3M16 18v3"/><circle cx="8.5" cy="14.5" r="1" class="fill"/><circle cx="15.5" cy="14.5" r="1" class="fill"/></svg>',
   subway: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="14" rx="4"/><path d="M6 10h12M9 21l1.5-4M15 21l-1.5-4"/><circle cx="9.5" cy="13.5" r="1" class="fill"/><circle cx="14.5" cy="13.5" r="1" class="fill"/></svg>',
   train: '<svg viewBox="0 0 24 24"><path d="M5 15V8a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM5 11h14M8 21l2-3M16 21l-2-3"/><circle cx="9" cy="14.5" r="1" class="fill"/><circle cx="15" cy="14.5" r="1" class="fill"/></svg>',
@@ -722,7 +723,7 @@ function renderTrip() {
 }
 // 귀여운 버스 그림 (빈 화면과 기다리는 동안)
 const MASCOT = (bob, label) => `<svg class="mascot${bob ? ' bob' : ''}" viewBox="0 0 92 72" role="img" aria-label="${label || '버스'}"><g stroke="none"><rect x="6" y="6" width="80" height="52" rx="16" fill="currentColor"/><rect x="16" y="14" width="60" height="18" rx="7" fill="#fff" opacity=".92"/><circle cx="34" cy="42" r="3.4" fill="#23262F"/><circle cx="58" cy="42" r="3.4" fill="#23262F"/><circle cx="25" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="67" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="26" cy="61" r="7.5" fill="#23262F"/><circle cx="66" cy="61" r="7.5" fill="#23262F"/><circle cx="26" cy="61" r="2.6" fill="#fff"/><circle cx="66" cy="61" r="2.6" fill="#fff"/></g><path d="M41 47q5 4.5 10 0" stroke="#23262F" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`;
-const TOOLS = () => `<div class="tools"><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트·가볼 곳<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
+const TOOLS = () => `<div class="tools"><button class="tool wide" data-setplace="place"><span>${ICON.find}</span><span class="wt">장소 찾기 · 메모<small>목적지로 정하지 않고 찾아서 정보 보고 메모 남기기</small></span></button><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트·가볼 곳<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
 function card(it, tag) {
   const total = it.e - it.s, now = Date.now();
   const parts = []; it.legs.forEach((l, i) => {
@@ -916,7 +917,7 @@ function savedList() {
 }
 function openSearch(forWhat) {
   searchFor = forWhat; $('#search').hidden = false; const q = $('#q'); q.value = '';
-  q.placeholder = forWhat === 'tour' ? '들를 곳 · 우편번호, 상호, 건물' : forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'love' ? '하트·리뷰할 곳 · 카페, 식당 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
+  q.placeholder = forWhat === 'place' ? '장소 찾기 · 카페, 가게, 건물, 우편번호' : forWhat === 'tour' ? '들를 곳 · 우편번호, 상호, 건물' : forWhat === 'via' ? '경유지 · 우편번호, 상호, 건물' : forWhat === 'friend' ? '친구가 있는 곳 · 역, 동네, 우편번호' : forWhat === 'note' ? '메모할 곳 · 카페, 가게 이름' : forWhat === 'love' ? '하트·리뷰할 곳 · 카페, 식당 이름' : forWhat === 'from' ? '출발지 · 우편번호, 상호, 건물' : forWhat === 'home' ? '집 주소 · 우편번호, 건물' : forWhat === 'work' ? '회사 · 우편번호, 상호, 건물' : '목적지 · 우편번호, 상호, 건물';
   $('#results').innerHTML = savedList(); setTimeout(() => q.focus(), 50);
 }
 $('#q').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => runSearch(e.target.value), 350); });
@@ -928,6 +929,7 @@ function pick(p) {
   if (searchFor === 'home' || searchFor === 'work') { S[searchFor] = { ...p, name: searchFor === 'home' ? '집' : '회사', addr: p.addr || p.name }; save(); renderSettings(); $('#settings').hidden = false; toast((searchFor === 'home' ? '집' : '회사') + ' 위치를 저장했어요'); return; }
   if (searchFor === 'friend') { if (p === 'here') return; S.friend = p; save(); openMeet(); return; }
   if (searchFor === 'note') { if (p !== 'here') openNote(p); return; }
+  if (searchFor === 'place') { if (p === 'here') return; S.recent = [p, ...S.recent.filter(r => r.name !== p.name)].slice(0, 8); save(); showPin(p); openPlace(p); return; }
   if (searchFor === 'love') { if (p !== 'here') openLove(p); return; }
   if (searchFor === 'tour') { if (p === 'here') { openTour(); return; } addTour(p); return; }
   if (searchFor === 'via') { if (p === 'here') return; S.via = [...S.via, { name: p.name, addr: p.addr, lat: p.lat, lon: p.lon, stay: 0 }].slice(0, 2); save(); renderTrip(); plan(); toast('경유지를 넣었어요'); return; }
@@ -935,7 +937,10 @@ function pick(p) {
   if (searchFor === 'from') { S.from = p === 'here' ? { type: 'here' } : { type: 'place', ...p }; save(); plan(); if (meetBack) { meetBack = false; openMeet(); } else if (tourBack) { tourBack = false; tourChanged(); } }
   else setTo(p);
 }
-function setTo(p) { S.to = p; save(); view = 'list'; if (live) stopLive(); renderTrip(); plan(); setSheet('half'); }
+// 장소 찾기로 고른 곳: 목적지와 따로, 지도에 핀만 꽂는다
+let findPin = null;
+function showPin(p) { findPin?.remove(); findPin = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="lovepin want">${ICON.find}</div>`, iconSize: [26, 26] }), title: p.name }).on('click', () => openPlace(p)).addTo(map); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16)); }
+function setTo(p) { findPin?.remove(); findPin = null; S.to = p; save(); view = 'list'; if (live) stopLive(); renderTrip(); plan(); setSheet('half'); }
 
 // ---------- 언제: 지금 출발 · 출발 시각 · 도착 시각 ----------
 function whenNow() { const w = S.when; if (!w || w.type === 'now') return null; if (w.t < Date.now() - 5 * 60000) { S.when = null; save(); return null; } return w; }
@@ -1030,11 +1035,41 @@ const memoBox = p => { const v = loveOf(p); return `<div class="set-sec memo"><l
 // 키가 있으면 Claude가 정리하고, 없거나 실패하면 휴대폰 안에서 문장을 나눠 간단히 정리한다
 const memoSrc = v => [v?.memo, v?.review].filter(Boolean).join('\n').trim();
 const hashStr = t => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
+// 키 없이 휴대폰 안에서: 문장을 나누고 종류(시간·휴무, 메뉴, 자리, 가격, 기분…)를 알아내 쓸모 있는 것부터
+const DAYK = '월화수목금토일';
+const SUM_KINDS = [
+  ['secret', /비번|비밀번호|password|\bpw\b|wi-?fi\s*\S*\d{4,}/i],
+  ['time', /\d{1,2}\s*시|\d{1,2}:\d{2}|오전|오후|아침|저녁|밤|영업|오픈|마감|문\s*닫|라스트\s*오더|(?:^|[^가-힣])[월화수목금토일](?:요일)?(?:[,·와과\s]|$)|휴무|쉬는\s*날|주말|평일|\b(?:mon|tue|wed|thu|fri|sat|sun)/i],
+  ['money', /£|€|\$|₩|\d+\s*(?:원|파운드|유로|달러)|가격|비싸|저렴|싸다|싸요|가성비/],
+  ['food', new RegExp('메뉴|맛있|맛집|추천|시그니처|' + DISHES.map(d => d[1]).filter((x, i, a) => a.indexOf(x) === i).join('|') + '|' + DISHES.map(d => d[0].replace(/[&]/g, '\\$&')).join('|'), 'i')],
+  ['seat', /자리|좌석|창가|테라스|콘센트|충전|와이파이|wifi|화장실|조용|시끄|넓|좁|층/i],
+  ['crowd', /붐비|웨이팅|줄\s*서|대기|예약|사람\s*많|한산/],
+  ['mood', /좋아|좋음|좋다|최고|별로|친절|불친절|분위기|예쁘|깔끔|다시|또\s*오|생일|데이트|친구/],
+];
+const SUM_ORDER = ['time', 'crowd', 'food', 'money', 'seat', 'mood', 'other', 'secret'];
+const sumKind = x => (SUM_KINDS.find(([, re]) => re.test(x)) || ['other'])[0];
+// 군더더기 빼고 짧게: "정말 라테가 진하고 맛있어요!" → "라테가 진하고 맛있어요"
+const tidy = x => x.replace(/^(?:그리고|근데|그런데|참고로|아\s|음\s)\s*/, '').replace(/\s*(?:정말|진짜|너무|완전|엄청|꽤)\s+/g, ' ').replace(/[!~.。…]+$/, '').replace(/\s+/g, ' ').trim();
+function shortOf(x, kind) {
+  if (kind === 'secret') return '비밀번호 메모 있음';
+  const off = x.match(/([월화수목금토일](?:요일)?(?:\s*[,·와과]\s*[월화수목금토일](?:요일)?)*)\s*(?:은|는|엔|에는)?\s*(?:휴무|쉼|쉬어|쉽니다|문\s*닫|안\s*열)/);
+  if (off) return off[1].replace(/요일/g, '').replace(/\s*[,·와과]\s*/g, '·') + '요일 휴무';
+  const days = d => d ? d.replace(/요일/g, '').replace(/\s*[,·와과]\s*/g, '·') + ' ' : '';
+  const until = x.match(/^(?:.*?([월화수목금토일](?:요일)?(?:\s*[,·와과]\s*[월화수목금토일](?:요일)?)*|주말|평일)\S*\s*)?.*?((?:아침|오전|오후|저녁|밤)?\s*\d{1,2}(?::\d{2}|\s*시(?:\s*\d{1,2}\s*분|\s*반)?))\s*까지/);
+  if (until) return days(until[1]) + until[2].replace(/\s+/g, ' ').trim() + '까지';
+  return x.length > 20 ? x.slice(0, 19) + '…' : x;
+}
 function localSum(t) {
-  const parts = t.split(/\n+|(?<=[.!?。])\s+|\s*[·•|]\s*|(?<=요|다|음|함|좋아|있어)[,.]?\s+(?=\S)/).map(x => x.replace(/^(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(x => x.length > 1);
-  const uniq = [...new Set(parts)].slice(0, 6);
-  const line = (uniq[0] || t).slice(0, 34) + ((uniq[0] || t).length > 34 ? '…' : '') + (uniq.length > 1 ? ` 외 ${uniq.length - 1}가지` : '');
-  return { line, points: uniq, by: 'local' };
+  const parts = t.split(/\n+|(?<=[.!?。])\s+|\s*[·•|/]\s*|(?<=요|다|음|함|임|좋아|있어)[,.]?\s+(?=\S)/).map(x => tidy(x.replace(/^(?:[-*•]|\d+[.)])\s*/, ''))).filter(x => x.length > 1);
+  const uniq = [...new Set(parts)].slice(0, 8).map((x, i) => ({ x, i, k: sumKind(x) }));
+  if (!uniq.length) return { line: t.slice(0, 30), points: [], by: 'local' };
+  const ranked = [...uniq].sort((a, b) => SUM_ORDER.indexOf(a.k) - SUM_ORDER.indexOf(b.k) || a.i - b.i);
+  // 한 줄: 쓸모 있는 것 두 가지를 짧게 이어서
+  let line = '';
+  for (const u of ranked) { const s2 = shortOf(u.x, u.k); const next = line ? line + ' · ' + s2 : s2; if (line && next.length > 32) break; line = next; if (line.length > 22) break; }
+  // 자세히: 종류 순서로, 비밀번호는 값 대신 표시만
+  const points = ranked.map(u => u.k === 'secret' ? '비밀번호 메모 있음 (메모 칸에서 보기)' : u.x);
+  return { line, points: [...new Set(points)], by: 'local' };
 }
 let anthropicMod = null;
 async function claudeSum(p, t) {
@@ -1072,7 +1107,7 @@ async function summarize(p, force) {
   return sum;
 }
 const sumHtml = (p, open) => { const s = loveOf(p)?.sum; if (!s) return ''; return `<div class="sumbox"><div class="sumline">${s.by === 'ai' ? ICON.spark : ICON.note}<b>${esc(s.line)}</b>${s.points?.length ? `<button class="linkbtn" data-sumopen aria-expanded="${!!open}">${open ? '접기' : '자세히 보기'}</button>` : ''}</div>
-  <ul class="sumpts" ${open ? '' : 'hidden'}>${(s.points || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>${open ? `<p class="note sumby">${s.by === 'ai' ? 'Claude가 내 메모를 정리했어요' : '휴대폰 안에서 간단히 정리했어요' + (S.akey ? '' : ' · 설정에서 Claude 키를 넣으면 AI가 정리해요')}</p>` : ''}</div>`; };
+  <ul class="sumpts" ${open ? '' : 'hidden'}>${(s.points || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>${open ? `<p class="note sumby">${s.by === 'ai' ? 'Claude가 내 메모를 정리했어요' : '휴대폰 안에서 정리했어요 · 메모는 어디로도 보내지 않아요'}</p>` : ''}</div>`; };
 function showSum(p) { const b = $('#sumHere'); if (b && b.dataset.k === nkey(p)) { const open = b.querySelector('[data-sumopen]')?.getAttribute('aria-expanded') === 'true'; b.innerHTML = sumHtml(p, open); } }
 let memoTimer = null, sumTimer = null;
 document.addEventListener('focusout', e => { const t = e.target; if (t.id === 'memoText' && t.value.trim()) { clearTimeout(sumTimer); setTimeout(() => summarize(JSON.parse(t.dataset.memo)), 600); } });
@@ -1407,6 +1442,7 @@ let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classLis
 // ---------- 이벤트 ----------
 $('#fromBtn').onclick = () => openSearch('from');
 $('#toBtn').onclick = () => openSearch('to');
+$('#findBtn').onclick = () => openSearch('place');
 $('#gearBtn').onclick = () => { renderSettings(); $('#settings').hidden = false; };
 $('#viaBtn').onclick = () => { if (!S.to) { toast('목적지를 먼저 골라 주세요'); return; } openSearch('via'); };
 $('#swapBtn').onclick = () => {
