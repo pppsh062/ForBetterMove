@@ -46,6 +46,7 @@ try { const t = (JSON.parse(localStorage.getItem('fbm.v1') || '{}').theme) || 'a
   <nav id="modes" class="chips" aria-label="경로 방식"></nav>
 </header>
 
+<button id="lineMapBtn" class="fab fab2" aria-label="지하철 노선도" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="14" rx="4"/><path d="M6 10h12M9 21l1.5-4M15 21l-1.5-4"/><circle cx="9.5" cy="13.5" r="1" class="fill"/><circle cx="14.5" cy="13.5" r="1" class="fill"/></svg></button>
 <button id="locBtn" class="fab" aria-label="내 위치로"><svg viewBox="0 0 24 24"><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" class="fill"/></svg></button>
 
 <section id="sheet" class="sheet" aria-label="경로">

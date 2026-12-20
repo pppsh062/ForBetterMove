@@ -133,7 +133,9 @@ const rough = () => S.from.type === 'here' && (acc ?? 999) > 100;
 // ---------- 지도 ----------
 const map = L.map('map', { zoomControl: false, attributionControl: true, tap: false }).setView([51.5074, -0.1278], 12);
 // 어두운 테마에서는 style.css가 지도 타일 색을 뒤집어 어둡게 보여준다
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+const baseTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+// 노선도 지도: 지하철·기차·트램·버스 노선이 이름과 함께 그려진 대중교통 지도 (ÖPNVKarte, 전 세계)
+const transitTiles = L.tileLayer('https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png', { maxZoom: 18, className: 'transit-tiles', attribution: 'Map <a href="https://memomaps.de/">memomaps.de</a> <a href="http://creativecommons.org/licenses/by-sa/2.0/">CC-BY-SA</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' });
 
 // ---------- 테마 ----------
 // [이름, 바탕, 강조, 어두운가]
@@ -823,7 +825,7 @@ function renderTrip() {
 }
 // 귀여운 버스 그림 (빈 화면과 기다리는 동안)
 const MASCOT = (bob, label) => `<svg class="mascot${bob ? ' bob' : ''}" viewBox="0 0 92 72" role="img" aria-label="${label || '버스'}"><g stroke="none"><rect x="6" y="6" width="80" height="52" rx="16" fill="currentColor"/><rect x="16" y="14" width="60" height="18" rx="7" fill="#fff" opacity=".92"/><circle cx="34" cy="42" r="3.4" fill="#23262F"/><circle cx="58" cy="42" r="3.4" fill="#23262F"/><circle cx="25" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="67" cy="47" r="4.5" fill="#FF8FA3" opacity=".75"/><circle cx="26" cy="61" r="7.5" fill="#23262F"/><circle cx="66" cy="61" r="7.5" fill="#23262F"/><circle cx="26" cy="61" r="2.6" fill="#fff"/><circle cx="66" cy="61" r="2.6" fill="#fff"/></g><path d="M41 47q5 4.5 10 0" stroke="#23262F" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`;
-const TOOLS = () => `<div class="tools"><button class="tool wide" data-setplace="place"><span>${ICON.find}</span><span class="wt">장소 찾기 · 메모<small>목적지로 정하지 않고 찾아서 정보 보고 메모 남기기</small></span></button><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트·가볼 곳<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
+const TOOLS = () => `<div class="tools"><button class="tool wide" data-setplace="place"><span>${ICON.find}</span><span class="wt">장소 찾기 · 메모<small>목적지로 정하지 않고 찾아서 정보 보고 메모 남기기</small></span></button><button class="tool wide" data-act="tour"><span>${ICON.tour}</span><span class="wt">여러 곳 들르기<small>${S.tour.stops.length ? `${S.tour.stops.length}곳 · 가장 좋은 순서 보기` : '가야 할 곳을 넣으면 가장 덜 걸리는 순서로'}</small></span></button><button class="tool" data-act="lines"><span>${ICON.subway}</span>지하철<br>노선도</button><button class="tool" data-act="meet"><span>${ICON.meet}</span>친구와<br>중간에서 만나기</button><button class="tool" data-food="${S.to ? 'to' : 'here'}"><span>${ICON.cafe}</span>${S.to ? '도착지' : '내'} 근처<br>카페·식당</button><button class="tool" data-act="loves"><span>${ICON.heart}</span>하트·가볼 곳<br>내 리뷰</button><button class="tool" data-act="notes"><span>${ICON.note}</span>장소 메모<br>화장실·와이파이</button></div>`;
 function card(it, tag) {
   const total = it.e - it.s, now = Date.now();
   const parts = []; it.legs.forEach((l, i) => {
@@ -1062,6 +1064,65 @@ function whenApply() {
   S.when = type === 'now' ? null : { type: type === 'arrive' && S.via.length ? 'depart' : type, t }; save();
   $('#tool').hidden = true; renderTrip(); plan();
   toast(type === 'now' ? '지금 출발로 찾아요' : `${dayHm(t)} ${type === 'arrive' ? '도착' : '출발'}으로 찾아요`);
+}
+
+// ---------- 지하철 노선도 ----------
+// 1) 지도 배경을 대중교통 노선도로 바꾸고 2) 지도 가운데를 지나는 지하철·기차 노선을 보여 주고
+// 3) 노선을 누르면 그 노선을 지도에 그리고 역 목록을 순서대로 보여 준다
+function setLineMap(on) {
+  S.lineMap = !!on; save();
+  if (on) { map.removeLayer(baseTiles); transitTiles.addTo(map); } else { map.removeLayer(transitTiles); baseTiles.addTo(map); }
+  $('#lineMapBtn').classList.toggle('on', S.lineMap); $('#lineMapBtn').setAttribute('aria-pressed', S.lineMap);
+}
+const RAILMODES = /SUBWAY|METRO|RAIL|SUBURBAN|TRAM|FUNICULAR|MONORAIL/;
+const OFFICIAL = [
+  [p => inLondon(p), 'TfL 공식 지하철 노선도', 'https://tfl.gov.uk/maps/track/tube'],
+  [p => inLondon(p), 'TfL 철도 전체 노선도 (Elizabeth line·Overground 포함)', 'https://tfl.gov.uk/maps/track'],
+  [p => near(p, 48.857, 2.35, 40), '파리 RATP 노선도', 'https://www.ratp.fr/plans'],
+  [p => near(p, 50.846, 4.357, 30), '브뤼셀 STIB 노선도', 'https://www.stib-mivb.be/network-maps'],
+  [p => inKorea(p), '서울교통공사 사이버 스테이션', 'https://www.seoulmetro.co.kr/kr/cyberStation.do'],
+];
+let lineLayer = null, lineId = 0;
+async function openLines() {
+  const c = map.getCenter(), p = { lat: c.lat, lon: c.lng }, id = ++lineId;
+  const links = OFFICIAL.filter(([f]) => f(p));
+  openTool('지하철 노선도', `<div class="set-sec"><div class="set-row">${pi('subway')}<div class="grow"><b>지도에 노선도 보기</b><span>지하철·기차·트램·버스 노선을 이름과 함께 그려요</span></div><button class="btn small${S.lineMap ? ' primary' : ''}" data-act="lineMapToggle">${S.lineMap ? '켜짐' : '켜기'}</button></div>
+    ${links.map(([, n, u]) => `<a class="btn" style="margin-top:8px" href="${u}" target="_blank" rel="noopener">${ICON.go}${esc(n)}</a>`).join('')}
+    <a class="btn" style="margin-top:8px" href="https://www.google.com/maps/@${c.lat.toFixed(5)},${c.lng.toFixed(5)},14z/data=!5m1!1e2" target="_blank" rel="noopener">${ICON.go}Google 지도 대중교통 보기로 열기</a></div>
+    <div class="set-sec"><h3>지도 가운데를 지나는 노선</h3><div id="lineChips"><div class="empty">${MASCOT(true)}<div class="say">노선을 찾는 중…</div></div></div>
+    <p class="note">지도를 옮긴 뒤 다시 열면 그곳 노선을 보여 줘요. 노선을 누르면 지도에 그리고 역을 순서대로 보여 드려요.</p><div id="lineInfo"></div></div>`);
+  const j = await getJ(`${APIX}experimental/map/routes?zoom=16&min=${(p.lat - .004).toFixed(4)},${(p.lon - .006).toFixed(4)}&max=${(p.lat + .004).toFixed(4)},${(p.lon + .006).toFixed(4)}`);
+  if (id !== lineId || !$('#lineChips')) return;
+  const by = new Map();
+  for (const r of j?.routes || []) {
+    if (!RAILMODES.test(r.mode)) continue;
+    for (const t of r.transitRoutes || []) {
+      const leg = { routeShortName: t.shortName, routeLongName: t.longName, agencyName: '', routeColor: t.color, mode: r.mode };
+      const name = lineName(leg); if (!name || name === '?' || /->/.test(name)) continue;
+      const k = lineKey(name), cur = by.get(k);
+      if (!cur || cur.n < r.numStops) by.set(k, { name, n: r.numStops, idx: r.routeIdx, k: kindOf(r.mode, inKorea(p)), color: colorOf(leg, kindOf(r.mode, inKorea(p)), p) });
+    }
+  }
+  const L2 = [...by.values()].sort((a, b) => (a.k === 'subway' ? 0 : 1) - (b.k === 'subway' ? 0 : 1) || a.name.localeCompare(b.name));
+  $('#lineChips').innerHTML = L2.length ? `<div class="stars">${L2.map(l => `<button class="line linechip" data-lineshow="${esc(JSON.stringify(l))}" style="background:${l.color};color:${textOn(l.color)}">${ICON[l.k] || ICON.subway}${esc(l.name)}</button>`).join('')}</div>`
+    : `<p class="note">${j ? '이 근처를 지나는 지하철·기차 노선이 없어요. 지도를 역 근처로 옮겨 보세요' : '노선 정보를 받지 못했어요. 잠시 뒤 다시 열어 보세요'}</p>`;
+}
+async function showLine(l) {
+  const box = $('#lineInfo'); if (!box) return;
+  box.innerHTML = `<div class="empty">${MASCOT(true)}<div class="say">${esc(l.name)} 역을 받는 중…</div></div>`;
+  const d = await getJ(`${APIX}experimental/map/route-details?routeIdx=${l.idx}`);
+  if (!d?.stops?.length) { box.innerHTML = '<p class="note">이 노선의 역을 받지 못했어요</p>'; return; }
+  const st = d.stops.map(s => ({ name: s.name.replace(/\s+(?:Underground|Rail|DLR|Overground|Tube)?\s*(?:Station|Stn)$/i, '').trim() || s.name, lat: s.lat, lon: s.lon }));
+  lineLayer?.remove(); lineLayer = L.layerGroup().addTo(map);
+  const pts = []; for (const pl of d.polylines || []) { const q = decode(pl.polyline?.points || '', pl.polyline?.precision || 6); if (q.length > 1) { L.polyline(q, { color: l.color, weight: 6, opacity: .9 }).addTo(lineLayer); pts.push(...q); } }
+  if (!pts.length) L.polyline(st.map(s => [s.lat, s.lon]), { color: l.color, weight: 6 }).addTo(lineLayer);
+  st.forEach(s => L.circleMarker([s.lat, s.lon], { radius: 5, color: l.color, weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(s.name).addTo(lineLayer));
+  map.fitBounds(L.latLngBounds(st.map(s => [s.lat, s.lon])), { padding: [30, 30] });
+  const starred = S.stars.some(s => lineKey(s) === lineKey(l.name));
+  box.innerHTML = `<div class="linehead"><span class="line" style="background:${l.color};color:${textOn(l.color)}">${ICON[l.k] || ICON.subway}${esc(l.name)}</span><span class="note">${esc(st[0].name)} → ${esc(st[st.length - 1].name)} · ${st.length}개 역</span></div>
+    <div class="btn-row"><button class="btn small${starred ? '' : ' primary'}" data-star="${esc(l.name)}" data-linestar>${ICON.star}${starred ? '내 노선에 있음' : '내 노선에 넣기'}</button><button class="btn small" data-act="lineClear">지도에서 지우기</button></div>
+    <ol class="stations" style="--lc:${l.color}">${st.map(s => `<li><button data-pick-to="${esc(JSON.stringify({ name: s.name, addr: l.name, lat: s.lat, lon: s.lon }))}" aria-label="${esc(s.name)}로 길찾기"><span class="sdot"></span><b>${esc(s.name)}</b>${ICON.go}</button></li>`).join('')}</ol>
+    <p class="note">역을 누르면 그 역으로 길을 찾아요. 한 방향 기준 역 순서예요.</p>`;
 }
 
 // ---------- 도구 패널 ----------
@@ -1553,6 +1614,8 @@ $('#swapBtn').onclick = () => {
   const newFrom = { type: 'place', ...S.to }, newTo = S.from.type === 'here' ? { name: '출발했던 곳', addr: '', lat: +o.lat.toFixed(5), lon: +o.lon.toFixed(5) } : { name: S.from.name, addr: S.from.addr, lat: S.from.lat, lon: S.from.lon };
   S.from = newFrom; S.to = newTo; save(); plan();
 };
+if (S.lineMap) setLineMap(true);
+$('#lineMapBtn').onclick = () => { setLineMap(!S.lineMap); toast(S.lineMap ? '노선도 지도로 바꿨어요 · 노선 목록은 아래 지하철 노선도 칸에서' : '보통 지도로 돌아왔어요'); };
 $('#locBtn').onclick = () => { if (!here) { toast(locErr || '위치를 찾는 중이에요'); return; } follow = !follow || !live; $('#locBtn').classList.toggle('on', follow); map.setView([here.lat, here.lon], Math.max(map.getZoom(), 15)); };
 map.on('dragstart', () => { if (follow) { follow = false; $('#locBtn').classList.remove('on'); } });
 document.addEventListener('click', e => {
@@ -1566,7 +1629,10 @@ document.addEventListener('click', e => {
   if (d.fav) { const p = JSON.parse(d.fav); S.favs = isFav(p) ? S.favs.filter(f => !(Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f.lon - p.lon) < 1e-4)) : [...S.favs, p]; save(); t.classList.toggle('on', isFav(p)); toast(isFav(p) ? '즐겨찾기에 추가했어요' : '즐겨찾기에서 뺐어요'); return; }
   if (d.quick) { const p = d.quick === 'home' ? S.home : d.quick === 'work' ? S.work : S.favs[+d.quick.slice(3)]; if (p) setTo({ ...p }); return; }
   if (d.pickline) { S.pickLine = d.pickline; save(); loadLine(); const L0 = listFor('mine'); selKey = L0[0]?.key ?? null; view = 'list'; render(); drawRoute(); if (current()) fitRoute(); return; }
-  if (d.star) { const n = d.star; S.stars = S.stars.some(s => norm(s) === norm(n)) ? S.stars.filter(s => norm(s) !== norm(n)) : [...S.stars, n]; save(); render(); return; }
+  if (d.lineshow) { showLine(JSON.parse(d.lineshow)); return; }
+  if (d.star) { const n = d.star; S.stars = S.stars.some(s => lineKey(s) === lineKey(n)) ? S.stars.filter(s => lineKey(s) !== lineKey(n)) : [...S.stars, n]; save(); render();
+    if ('linestar' in d) { const on = S.stars.some(s => lineKey(s) === lineKey(n)); t.classList.toggle('primary', !on); t.innerHTML = ICON.star + (on ? '내 노선에 있음' : '내 노선에 넣기'); toast(on ? n + ' 노선을 내 노선에 넣었어요' : n + ' 노선을 내 노선에서 뺐어요'); }
+    return; }
   if (d.unstar) { S.stars = S.stars.filter(s => s !== d.unstar); save(); renderSettings(); render(); return; }
   if (d.unfav) { S.favs.splice(+d.unfav, 1); save(); renderSettings(); return; }
   if (d.units) { S.units = d.units; save(); renderSettings(); render(); return; }
@@ -1624,6 +1690,9 @@ document.addEventListener('click', e => {
   else if (act === 'whenApply') whenApply();
   else if (act === 'findTour') findTour();
   else if (act === 'tourGo') tourGo();
+  else if (act === 'lines') { $('#settings').hidden = true; openLines(); }
+  else if (act === 'lineMapToggle') { setLineMap(!S.lineMap); t.classList.toggle('primary', S.lineMap); t.textContent = S.lineMap ? '켜짐' : '켜기'; }
+  else if (act === 'lineClear') { lineLayer?.remove(); lineLayer = null; $('#lineInfo').innerHTML = ''; }
   else if (act === 'notes') { $('#settings').hidden = true; openNotes(); }
   else if (act === 'alerts') { S.alerts = !S.alerts; save(); if (S.alerts) primeAlerts(); toast(S.alerts ? '내릴 곳 알림을 켰어요' : '내릴 곳 알림을 껐어요'); updateLive(); }
   else if (act === 'loves') { $('#settings').hidden = true; openLoves(); }
