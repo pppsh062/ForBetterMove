@@ -932,7 +932,8 @@ function fromPhoton(f) {
   const p = f.properties, [lon, lat] = f.geometry.coordinates;
   const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || p.postcode || p.city || '이름 없는 곳';
   const addr = [p.housenumber && p.name ? p.housenumber + ' ' + (p.street || '') : p.street, p.postcode && p.postcode !== name ? p.postcode : '', p.city || p.district, p.country].filter(Boolean).join(', ');
-  return { name, addr, lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
+  const area = [...new Set([p.locality, p.district].filter(x => x && x !== name && x !== p.city))];
+  return { name, addr, area, lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
 }
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 // 한국어로 찾으면 해외 장소가 잘 안 나온다 (지도 데이터 이름이 영어·현지어). 자주 쓰는 말을 영어로 바꿔 한 번 더 찾는다
@@ -941,8 +942,8 @@ const koToEn = q => { let t = q; for (const [k, e] of KO_EN) t = t.split(k).join
 // 검색창 안내: 'near'로 근처 찾기
 const photon = (q, bias) => fetch(`${PHOTON}api/?q=${encodeURIComponent(q)}&limit=10&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}`).then(r => r.json()).then(j => (j.features || []).map(fromPhoton)).catch(() => null);
 // Nominatim: 한국어 이름(name:ko)이 붙은 곳도 찾는다. 하루 사용 규칙(초당 1번)을 지키려고 필요할 때만 묻는다
-const nomi = (q, bias, d = .6, bounded = 0) => { return fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&limit=${bounded ? 20 : 8}&bounded=${bounded}&accept-language=ko,en&viewbox=${(bias.lon - d).toFixed(3)},${(bias.lat + d).toFixed(3)},${(bias.lon + d).toFixed(3)},${(bias.lat - d).toFixed(3)}`).then(r => r.ok ? r.json() : null)
-  .then(a => a && a.map(e => ({ name: e.name || (e.display_name || '').split(',')[0], addr: (e.display_name || '').split(', ').slice(1, 4).join(', '), lat: +(+e.lat).toFixed(5), lon: +(+e.lon).toFixed(5) }))).catch(() => null); };
+const nomi = (q, bias, d = .6, bounded = 0) => { return fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&limit=${bounded ? 20 : 8}&bounded=${bounded}&accept-language=ko,en&viewbox=${(bias.lon - d).toFixed(3)},${(bias.lat + d).toFixed(3)},${(bias.lon + d).toFixed(3)},${(bias.lat - d).toFixed(3)}`).then(r => r.ok ? r.json() : null)
+  .then(a => a && a.map(e => ({ name: e.name || (e.display_name || '').split(',')[0], addr: (e.display_name || '').split(', ').slice(1, 4).join(', '), area: [...new Set([e.address?.neighbourhood, e.address?.quarter, e.address?.suburb].filter(Boolean))], lat: +(+e.lat).toFixed(5), lon: +(+e.lon).toFixed(5) }))).catch(() => null); };
 // '카페 near Soho', 'restaurant in Camden', '소호 근처 카페', '버로우 주변 맛집' → 그곳 근처 추천
 const KIND = [[/카페|커피|디저트|cafe|coffee|dessert/i, 'cafe', '카페'], [/식당|레스토랑|맛집|음식|밥집|먹을|브런치|restaurant|food|eat|dinner|lunch|brunch/i, 'restaurant', '식당']];
 function parseNear(q) {
@@ -1001,10 +1002,22 @@ async function runSearch(q, go) {
   box.innerHTML = (L2.length ? `<div class="group">검색 결과</div>` + L2.map(p => placeRow(p, 'pin')).join('') : '<div class="loading">찾은 곳이 없어요. 우편번호나 다른 이름으로 찾아 보세요</div>') + hint
     + `<div class="note" style="padding:4px 16px 16px"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}" target="_blank" rel="noopener">Google 지도에서 “${esc(q)}” 찾아보기</a></div>`;
 }
+// 어디 근처인지: 잘 알려진 동네(700 m 안) + 그곳의 작은 동네 이름 + 내 위치에서 거리
+const AREAS = [['Soho', 51.5136, -0.1365], ['Covent Garden', 51.5117, -0.124], ['Mayfair', 51.5094, -0.1476], ['Marylebone', 51.519, -0.151], ['Fitzrovia', 51.5195, -0.138], ['Bloomsbury', 51.522, -0.125], ['Holborn', 51.5174, -0.12], ["King's Cross", 51.5308, -0.1238], ['Euston', 51.5282, -0.1337], ['Camden Town', 51.5392, -0.1426], ['Angel', 51.5322, -0.1058], ['Clerkenwell', 51.5235, -0.105], ['Shoreditch', 51.5265, -0.0786], ['Spitalfields', 51.5196, -0.0753], ['Whitechapel', 51.5195, -0.061], ['Bank', 51.5133, -0.0886], ["St Paul's", 51.5138, -0.0984], ['Tower Hill', 51.5098, -0.0766], ['London Bridge', 51.5051, -0.0865], ['Borough Market', 51.5055, -0.091], ['South Bank', 51.5055, -0.116], ['Waterloo', 51.5031, -0.1132], ['Westminster', 51.4995, -0.1248], ['Trafalgar Square', 51.508, -0.1281], ['Piccadilly Circus', 51.5101, -0.134], ['Leicester Square', 51.5103, -0.1301], ['Chinatown', 51.5116, -0.1312], ['Oxford Circus', 51.5152, -0.1419], ['Bond Street', 51.5142, -0.1494], ['Victoria', 51.4965, -0.1447], ['Knightsbridge', 51.5015, -0.1607], ['South Kensington', 51.4941, -0.1738], ['Chelsea', 51.4875, -0.1687], ['Notting Hill', 51.5094, -0.196], ['Paddington', 51.5154, -0.1755], ['Bayswater', 51.5122, -0.1879], ['Bermondsey', 51.498, -0.079], ['Elephant & Castle', 51.4946, -0.1005], ['Canary Wharf', 51.5054, -0.0235], ['Greenwich', 51.4826, -0.0077], ['Brixton', 51.4613, -0.1156], ['Clapham', 51.4618, -0.1384], ['Battersea', 51.479, -0.15], ['Hackney', 51.545, -0.0553], ['Dalston', 51.5465, -0.075], ['Peckham', 51.474, -0.069], ['Hampstead', 51.5566, -0.178], ['Stratford', 51.5416, -0.0033],
+  ['Le Marais', 48.8590, 2.3620], ['Montmartre', 48.8867, 2.3431], ['Saint-Germain', 48.8540, 2.3330], ['Louvre', 48.8606, 2.3376], ['Champs-Élysées', 48.8698, 2.3075], ['Latin Quarter', 48.8493, 2.3470], ['Grand-Place', 50.8467, 4.3525], ['Sablon', 50.8400, 4.3560], ['Ixelles', 50.8330, 4.3660]];
+function nearInfo(p) {
+  if (!p || p.lat == null) return '';
+  let best = null, bd = 700; for (const [n, la, lo] of AREAS) { const d = hav([p.lat, p.lon], [la, lo]); if (d < bd) { bd = d; best = n; } }
+  const parts = [];
+  if (best && best.toLowerCase() !== String(p.name).toLowerCase()) parts.push(best + ' 근처');
+  for (const a of p.area || []) if (parts.length < 1 && !parts.some(x => x.toLowerCase().startsWith(a.toLowerCase())) && a.toLowerCase() !== String(p.name).toLowerCase()) parts.push(parts.length ? a : a + ' 근처');
+  if (here) { const d = hav([here.lat, here.lon], [p.lat, p.lon]); if (d < 300000) parts.push('내 위치에서 ' + dist(d)); }
+  return parts.join(' · ');
+}
 const isFav = p => S.favs.some(f => Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f.lon - p.lon) < 1e-4);
 const enc = p => esc(JSON.stringify(p));
 function placeRow(p, icon, noStar) {
-  return `<div class="place"><button class="place" style="padding:0;min-height:0;flex:1" data-pick="${enc(p)}"><span class="pi">${ICON[icon]}</span><span class="pt"><b>${esc(p.name)}</b><span>${esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4)))}</span>${loveOf(p)?.memo ? `<span class="memo-snip">${loveOf(p).sum?.by === 'ai' ? ICON.spark : ICON.note}${esc(loveOf(p).sum?.line || loveOf(p).memo.replace(/\s+/g, ' '))}</span>` : ''}</span></button>
+  return `<div class="place"><button class="place" style="padding:0;min-height:0;flex:1" data-pick="${enc(p)}"><span class="pi">${ICON[icon]}</span><span class="pt"><b>${esc(p.name)}</b>${nearInfo(p) ? `<span class="nearline">${ICON.pin}${esc(nearInfo(p))}</span>` : ''}<span>${esc(p.addr || (p.lat.toFixed(4) + ', ' + p.lon.toFixed(4)))}</span>${loveOf(p)?.memo ? `<span class="memo-snip">${loveOf(p).sum?.by === 'ai' ? ICON.spark : ICON.note}${esc(loveOf(p).sum?.line || loveOf(p).memo.replace(/\s+/g, ' '))}</span>` : ''}</span></button>
     ${noStar ? '' : `<button class="icon-btn" data-place="${enc(plain(p))}" aria-label="${esc(p.name)} 평점·리뷰·메뉴 보기">${ICON.info}</button>${wantBtn(p)}<button class="star ${isFav(p) ? 'on' : ''}" data-fav="${enc(p)}" aria-label="${isFav(p) ? '즐겨찾기에서 빼기' : '즐겨찾기에 추가'}">${ICON.star}</button>`}</div>`;
 }
 function savedList() {
