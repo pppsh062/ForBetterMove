@@ -269,6 +269,7 @@ async function lineStops(name, places) {
   }
   return null;
 }
+const HUB = /station|stn\b|interchange|bus station|역|cross|junction|terminal/i;
 let lineReq = 0;
 async function loadLine() {
   const name = pickedLine(), o = origin(), d = S.to;
@@ -283,18 +284,28 @@ async function loadLine() {
   const pairs = new Map(), D = (s, p) => hav([s.lat, s.lon], [p.lat, p.lon]);
   for (const st of pats) {
     const bs = st.map((s, i) => i).sort((a, b) => D(st[a], o) - D(st[b], o)).slice(0, 2);
-    for (const b of bs) for (const a of st.map((s, i) => i).filter(i => i > b).sort((x, y) => D(st[x], d) - D(st[y], d)).slice(0, 2)) {
-      if (D(st[a], d) > D(st[b], d) - 300) continue;
-      const k = st[b].id + ',' + st[a].id; if (!pairs.has(k)) pairs.set(k, { k, cost: D(st[b], o) + D(st[a], d) });
+    for (const b of bs) {
+      const after = st.map((s, i) => i).filter(i => i > b && D(st[i], d) < D(st[b], d) - 300);
+      // 도착지에서 가까운 정류장 둘 + 중간에 갈아타기 좋은 큰 역(예: 1번 → King's Cross에서 63번) 넷
+      const nearD = [...after].sort((x, y) => D(st[x], d) - D(st[y], d)).slice(0, 2);
+      const hubs = after.filter(i => HUB.test(st[i].name) && !nearD.includes(i)).sort((x, y) => D(st[x], d) - D(st[y], d)).slice(0, 4);
+      for (const a of [...nearD, ...hubs]) { const k = st[b].id + ',' + st[a].id; if (!pairs.has(k)) pairs.set(k, { k, hub: hubs.includes(a), cost: D(st[b], o) + D(st[a], d) }); }
     }
   }
-  const top = [...pairs.values()].sort((a, b) => a.cost - b.cost).slice(0, 6);
+  const all = [...pairs.values()].sort((a, b) => a.cost - b.cost);
+  const top = [...all.filter(x => !x.hub).slice(0, 4), ...all.filter(x => x.hub).slice(0, 6)];
   if (!top.length) { done({ list: [], none: true }); return; }
   const W = P.W, t = W?.t ?? Date.now(), arrive = W?.type === 'arrive';
-  const res = await pool(top.map(pr => () => getJ(`${API}plan?fromPlace=${ll5(o)}&toPlace=${ll5(d)}&numItineraries=5&timetableView=false&time=${new Date(t).toISOString()}${arrive ? '&arriveBy=true' : ''}&via=${encodeURIComponent(pr.k)}&viaMinimumStay=0,0&maxPreTransitTime=1800&maxPostTransitTime=1800`)), 2);
+  // 버스 노선이면 버스로만 이어 가는 길도 묻는다 (안 그러면 King's Cross에서 63번 대신 늘 지하철이 나온다)
+  const isBusLine = /^[A-Z]{0,2}\d{1,3}[A-Z]?$/i.test(name.trim());
+  const qs = top.flatMap(pr => [[pr, ''], ...(isBusLine ? [[pr, BUSQ(P.korea)]] : [])]);
+  const res = await pool(qs.map(([pr, q]) => () => getJ(`${API}plan?fromPlace=${ll5(o)}&toPlace=${ll5(d)}&numItineraries=5&timetableView=false&time=${new Date(t).toISOString()}${arrive ? '&arriveBy=true' : ''}&via=${encodeURIComponent(pr.k)}&viaMinimumStay=0,0&maxPreTransitTime=1800&maxPostTransitTime=1800${q}`)), 3);
   const seen = new Map();
   for (const it of res.flatMap(j => j?.itineraries || [])) { const k = sigOf(it); if (!seen.has(k)) seen.set(k, prep(it, o, P.korea, 'L' + k)); }
-  const list = [...seen.values()].filter(i => i.e > Date.now() - 60000 && i.transit.some(l => lineKey(l.name) === lineKey(name)));
+  let list = [...seen.values()].filter(i => i.e > Date.now() - 60000 && i.transit.some(l => lineKey(l.name) === lineKey(name)));
+  // 너무 돌아가는 길(가장 빠른 것보다 45분 넘게 늦음)은 뺀다
+  const busOnly = i => i.transit.every(l => l.k === 'bus'), best = Math.min(...list.map(i => i.e)), bestBus = Math.min(...list.filter(busOnly).map(i => i.e));
+  list = list.filter(i => i.e <= (busOnly(i) ? bestBus : best) + 45 * 60000);
   done({ list });
   Promise.all([annotateDis(list), annotateCrowd(list)]).then(() => { if (id === lineReq && S.mode === 'mine') render(); });
 }
@@ -372,7 +383,7 @@ async function plan() {
   const myId = reqId;
   Promise.all([annotateDis(plans.all), annotateCrowd(plans.all)]).then(() => { if (myId === reqId && plans?.list) { render(); drawRoute(); } });
 }
-const seqOf = i => i.transit.map(l => lineKey(l.name) + '@' + (l.from?.name || '')).join('>') || 'walk';
+const seqOf = i => i.transit.map(l => lineKey(l.name)).join('>') || 'walk'; // 같은 노선들을 타면 정류장이 조금 달라도 한 길로
 function groupSeq(L) {
   const m = new Map();
   for (const i of [...L].sort((a, b) => a.e - b.e)) { const k = seqOf(i); if (!m.has(k)) { i.later = []; m.set(k, i); } else if (i.s > m.get(k).s + 60000) m.get(k).later.push(i.s); }
