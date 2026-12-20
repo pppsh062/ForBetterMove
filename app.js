@@ -111,7 +111,8 @@ function colorOf(l, k, place) {
 }
 const textOn = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2] > .4 ? '#111' : '#fff'; };
 const norm = s => String(s).trim().toUpperCase();
-const isStar = l => S.stars.some(s => norm(s) === norm(l.name));
+const lineKey = s => norm(s).replace(/\s+LINE$/, '');
+const isStar = l => S.stars.some(s => lineKey(s) === lineKey(l.name));
 
 // ---------- 위치 ----------
 let here = null, acc = null, watchId = null, locErr = null, follow = false, hereAt = 0;
@@ -228,6 +229,80 @@ function markStops(along) {
   return next;
 }
 
+// ---------- 내 노선으로 가는 모든 길 ----------
+// 1) 출발지·도착지 근처를 지나는 그 노선의 정류장 목록을 받고 2) 탈 정류장·내릴 정류장 짝마다
+// "그 두 정류장을 거쳐서" 가는 길을 물어(같은 차를 계속 타도 되게) 3) 그 노선을 실제로 타는 길만 남긴다
+const APIX = API.replace(/v1\/$/, '');
+const pickedLine = () => S.stars.find(s => lineKey(s) === lineKey(S.pickLine || '')) || S.stars[0] || null;
+const lineStore = (() => { try { return JSON.parse(localStorage.getItem('fbm.lines') || '{}'); } catch { return {}; } })();
+async function getJ(url) {
+  for (let t = 0; t < 3; t++) {
+    if (t) await new Promise(r => setTimeout(r, 900 * t + Math.random() * 600));
+    try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } catch {}
+  }
+  return null;
+}
+async function pool(jobs, n) { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < jobs.length) { const k = i++; out[k] = await jobs[k](); } })); return out; }
+async function lineStops(name, places) {
+  for (const p of places) {
+    const ck = 'v2:' + lineKey(name) + '@' + p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
+    if (lineStore[ck]) return lineStore[ck].length ? lineStore[ck] : null;
+    const j = await getJ(`${APIX}experimental/map/routes?zoom=16&min=${(p.lat - .0065).toFixed(4)},${(p.lon - .01).toFixed(4)}&max=${(p.lat + .0065).toFixed(4)},${(p.lon + .01).toFixed(4)}`);
+    if (!j) continue;
+    // 같은 방향(이 근처에서 지나는 첫·끝 정류장이 같은) 것끼리 묶고, 방향마다 정류장이 가장 많은 것 하나만 자세히 받는다
+    const byDir = new Map();
+    for (const r of j.routes || []) {
+      if (!r.transitRoutes?.some(t => [t.shortName, t.longName].some(x => x && lineKey(x) === lineKey(name)))) continue;
+      const sg = r.segments || [], k = sg.length ? (j.stops[sg[0].from]?.stopId + '>' + j.stops[sg[sg.length - 1].to]?.stopId) : r.routeIdx;
+      if (!byDir.has(k) || byDir.get(k).numStops < r.numStops) byDir.set(k, r);
+    }
+    const rs = [...byDir.values()].sort((a, b) => b.numStops - a.numStops).slice(0, 6);
+    if (!rs.length) { lineStore[ck] = []; continue; }
+    const det = await pool(rs.map(r => () => getJ(`${APIX}experimental/map/route-details?routeIdx=${r.routeIdx}`)), 4);
+    const pats = [], seen = new Set();
+    for (const d of det) { const st = (d?.stops || []).map(s => ({ id: s.stopId, name: s.name, lat: s.lat, lon: s.lon })); if (st.length < 2) continue; const k = st[0].id + '>' + st[st.length - 1].id; if (!seen.has(k)) { seen.add(k); pats.push(st); } }
+    if (!pats.length) continue;
+    lineStore[ck] = pats;
+    const keys = Object.keys(lineStore); for (const k of keys.slice(0, Math.max(0, keys.length - 30))) delete lineStore[k];
+    try { localStorage.setItem('fbm.lines', JSON.stringify(lineStore)); } catch {}
+    return pats;
+  }
+  return null;
+}
+let lineReq = 0;
+async function loadLine() {
+  const name = pickedLine(), o = origin(), d = S.to;
+  if (!plans?.list || !name || !o || !d) return;
+  if (plans.line?.name === name && (plans.line.loading || plans.line.list)) return;
+  const id = ++lineReq, P = plans; P.line = { name, loading: true }; render();
+  const done = line => { if (id !== lineReq || plans !== P) return; P.line = { name, ...line }; const L0 = listFor('mine'); if (S.mode === 'mine' && view === 'list') { selKey = L0[0]?.key ?? null; render(); drawRoute(); if (current()) fitRoute(); } };
+  const mid = { lat: (o.lat + d.lat) / 2, lon: (o.lon + d.lon) / 2 };
+  const pats = await lineStops(name, [o, d, mid]);
+  if (!pats) { done({ list: [], none: true }); return; }
+  // 탈 곳: 출발지에서 가까운 정류장 둘, 내릴 곳: 그 뒤 정류장 중 도착지에서 가까운 둘 (도착지에 실제로 가까워져야)
+  const pairs = new Map(), D = (s, p) => hav([s.lat, s.lon], [p.lat, p.lon]);
+  for (const st of pats) {
+    const bs = st.map((s, i) => i).sort((a, b) => D(st[a], o) - D(st[b], o)).slice(0, 2);
+    for (const b of bs) for (const a of st.map((s, i) => i).filter(i => i > b).sort((x, y) => D(st[x], d) - D(st[y], d)).slice(0, 2)) {
+      if (D(st[a], d) > D(st[b], d) - 300) continue;
+      const k = st[b].id + ',' + st[a].id; if (!pairs.has(k)) pairs.set(k, { k, cost: D(st[b], o) + D(st[a], d) });
+    }
+  }
+  const top = [...pairs.values()].sort((a, b) => a.cost - b.cost).slice(0, 6);
+  if (!top.length) { done({ list: [], none: true }); return; }
+  const W = P.W, t = W?.t ?? Date.now(), arrive = W?.type === 'arrive';
+  const res = await pool(top.map(pr => () => getJ(`${API}plan?fromPlace=${ll5(o)}&toPlace=${ll5(d)}&numItineraries=5&timetableView=false&time=${new Date(t).toISOString()}${arrive ? '&arriveBy=true' : ''}&via=${encodeURIComponent(pr.k)}&viaMinimumStay=0,0&maxPreTransitTime=1800&maxPostTransitTime=1800`)), 2);
+  const seen = new Map();
+  for (const it of res.flatMap(j => j?.itineraries || [])) { const k = sigOf(it); if (!seen.has(k)) seen.set(k, prep(it, o, P.korea, 'L' + k)); }
+  const list = [...seen.values()].filter(i => i.e > Date.now() - 60000 && i.transit.some(l => lineKey(l.name) === lineKey(name)));
+  done({ list });
+  Promise.all([annotateDis(list), annotateCrowd(list)]).then(() => { if (id === lineReq && S.mode === 'mine') render(); });
+}
+function linePickBar() {
+  const sel = pickedLine();
+  return `<div class="linepick">${S.stars.map(s => `<button class="chip" data-pickline="${esc(s)}" aria-pressed="${lineKey(s) === lineKey(sel || '')}">${esc(s)}</button>`).join('')}<button class="chip" data-act="settings">${ICON.plus}노선</button></div>`;
+}
+
 // ---------- 경로 찾기 ----------
 const MODES = [['fast', '최단'], ['few', '쉬운 길'], ['rail', '지하철·기차'], ['bus', '버스'], ['mine', '내 노선']];
 let plans = null, selKey = null, view = 'list', reqId = 0, live = null;
@@ -241,7 +316,7 @@ const LONGWALK = '&maxPreTransitTime=1200&maxPostTransitTime=1200';
 // 버스 탭: 버스만으로 갈아타기 0~3번까지 각각 가장 좋은 길을 묻는다 (이 서버의 maxTransfers=k는 k-1번까지)
 async function planRaw(a, b, t, korea, n = 5, arrive = false, busMore = false) {
   const base = `plan?fromPlace=${ll5(a)}&toPlace=${ll5(b)}&numItineraries=${n}&timetableView=false&time=${new Date(t).toISOString()}${arrive ? '&arriveBy=true' : ''}`;
-  const got = await Promise.all([['all', ''], ['walk', LONGWALK], ['direct', LONGWALK + '&maxTransfers=1'], ['rail', RAILQ(korea) + LONGWALK], ['bus', BUSQ(korea) + LONGWALK + '&maxTransfers=4'], ...(busMore ? [2, 3].map(m => ['bus' + m, BUSQ(korea) + LONGWALK + '&maxTransfers=' + m]) : [])].map(async ([k, q]) => {
+  const got = await Promise.all([['all', ''], ['walk', LONGWALK], ['direct', LONGWALK + '&maxTransfers=1'], ['one', LONGWALK + '&maxTransfers=2'], ['rail', RAILQ(korea) + LONGWALK], ['bus', BUSQ(korea) + LONGWALK + '&maxTransfers=4'], ...(busMore ? [2, 3].map(m => ['bus' + m, BUSQ(korea) + LONGWALK + '&maxTransfers=' + m]) : [])].map(async ([k, q]) => {
     // 서버가 한꺼번에 많이 받으면 잠깐 거절한다: 조금 쉬었다가 두 번까지 다시 묻는다
     for (let tryN = 0; tryN < 3; tryN++) {
       if (tryN) await new Promise(r => setTimeout(r, 900 * tryN + Math.random() * 600));
@@ -286,12 +361,23 @@ async function plan() {
   const all = [...seen.values()].filter(i => i.e > Date.now() - 60000);
   // 버스만·철도만·섞인 길은 서로 다른 선택이라 같은 종류끼리만 견준다
   const cls = i => !i.transit.length ? 'walk' : i.transit.every(l => l.k === 'bus') ? 'bus' : i.transit.some(l => l.k === 'bus') ? 'mix' : 'rail';
-  const worse = (a, b) => b !== a && cls(a) === cls(b) && b.e <= a.e && b.x <= a.x && b.walkM <= a.walkM + 60 && b.s >= a.s - 60000 && (b.e < a.e || b.x < a.x || b.walkM < a.walkM - 60);
-  plans = { list: arrive ? all : all.filter(a => !all.some(b => worse(a, b))), all, busMore, korea, at: Date.now(), o, d, W: arrive || dep ? W : null };
+  // Google 지도처럼: 타는 노선 조합이 다르면 다른 길로 보여 주고, 같은 조합은 가장 빨리 닿는 것 하나에 다음 차 시각을 붙인다
+  const bestBySeq = groupSeq(all);
+  const far = (a, b) => b !== a && cls(a) === cls(b) && b.e <= a.e - 20 * 60000 && b.x <= a.x && b.walkM <= a.walkM + 60;
+  const list = arrive ? all : bestBySeq.filter(a => !bestBySeq.some(b => far(a, b))).sort((a, b) => a.e - b.e).slice(0, 16);
+  plans = { list, all, busMore, korea, at: Date.now(), o, d, W: arrive || dep ? W : null, line: null };
   const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list';
   render(); drawRoute(); fitRoute();
+  if (S.mode === 'mine') loadLine();
   const myId = reqId;
   Promise.all([annotateDis(plans.all), annotateCrowd(plans.all)]).then(() => { if (myId === reqId && plans?.list) { render(); drawRoute(); } });
+}
+const seqOf = i => i.transit.map(l => lineKey(l.name) + '@' + (l.from?.name || '')).join('>') || 'walk';
+function groupSeq(L) {
+  const m = new Map();
+  for (const i of [...L].sort((a, b) => a.e - b.e)) { const k = seqOf(i); if (!m.has(k)) { i.later = []; m.set(k, i); } else if (i.s > m.get(k).s + 60000) m.get(k).later.push(i.s); }
+  for (const i of m.values()) i.later = [...new Set(i.later)].sort((a, b) => a - b).slice(0, 3);
+  return [...m.values()];
 }
 const onlyKind = (r, korea, bus) => { const t = r.legs.filter(l => !/WALK|BIKE|CAR/.test(l.mode)); return t.length && t.every(l => (kindOf(l.mode, korea) === 'bus') === bus); };
 function prep(it, place, korea, key) {
@@ -318,7 +404,10 @@ function listFor(mode) {
     for (const i of (plans.all || plans.list)) if (i.transit.length && i.transit.length <= 4 && i.transit.every(l => l.k === 'bus')) { const k = i.transit.map(l => l.name).join('>'); if (!best.has(k) || best.get(k).e > i.e) best.set(k, i); }
     L = [...best.values()];
   }
-  if (mode === 'mine') L = L.filter(i => i.transit.some(isStar));
+  if (mode === 'mine') {
+    const sel = pickedLine(), has = i => i.transit.some(l => lineKey(l.name) === lineKey(sel || ''));
+    L = sel ? groupSeq([...(plans.all || L).filter(has), ...(plans.line?.name === sel ? plans.line.list || [] : [])]) : [];
+  }
   return L.sort(mode === 'few' ? easier : plans.W?.type === 'arrive' ? (a, b) => b.s - a.s || a.e - b.e : (a, b) => a.e - b.e);
 }
 // 쉬운 길: 덜 갈아타고, 그다음 도착 시각에 걷는 시간을 한 번 더 얹은 값이 작은 순 (걷기를 두 배로 힘들게 친다)
@@ -326,7 +415,7 @@ const effort = i => i.e + i.walkM / 80 * 60000;
 const easier = (a, b) => a.x - b.x || effort(a) - effort(b);
 function easiest(L) { return [...L].sort(easier)[0];
 }
-const current = () => live?.it ?? plans?.list?.find(i => i.key === selKey) ?? null;
+const current = () => live?.it ?? (plans?.list ? [...plans.list, ...(plans.line?.list || []), ...(plans.all || [])].find(i => i.key === selKey) : null) ?? null;
 
 // ---------- 예상 요금 (교통카드·비접촉 결제 기준, 2025년 요금표로 어림한다) ----------
 const near = (p, lat, lon, km) => p && hav([p.lat, p.lon], [lat, lon]) < km * 1000;
@@ -737,6 +826,7 @@ function card(it, tag) {
     <div class="legs">${parts.join('<span class="sep">›</span>')}</div>
     ${it.transit.some(l => l.dis && !l.dis.other) ? `<div class="diswarn">${ICON.warn}${it.transit.filter(l => l.dis && !l.dis.other).map(l => esc(l.name) + ' ' + esc(l.dis.alt ? '우회 · ' + l.dis.alt.name + '에서 하차' : l.dis.title)).join(' · ')}</div>` : ''}
     ${(() => { const c = it.transit.filter(l => l.crowd); if (!c.length) return ''; const w = c.reduce((a, b) => b.crowd.v > a.crowd.v ? b : a), [, n, k] = crowdLv(w.crowd.v); return `<div class="crowdline ${k}">${ICON.people}${esc(w.name)} 타는 역 사람 ${n}</div>`; })()}
+    ${it.later?.length ? `<div class="nextdep">${ICON.clock}같은 길 다음 출발 ${it.later.map(hm).join(', ')}</div>` : ''}
     <div class="meta">${dep <= 0 ? '지금 출발' : dep > 90 ? dayHm(it.s) + ' 출발' : dep + '분 후 출발'} · ${it.transit.length ? '환승 ' + it.x + '회' : '걸어서만'} · 걷기 ${dist(it.walkM)}${fareTxt(it) ? ' · ' + fareTxt(it) : ''}</div>
   </button>`;
 }
@@ -797,10 +887,11 @@ function render() {
   if (!plans || plans.loading) { body.innerHTML = `<div class="empty">${MASCOT(true)}<div class="say">길 찾는 중…</div></div>`; return; }
   if (plans.error) { body.innerHTML = `<div class="empty">${MASCOT(false)}<div class="say">${plans.offline ? '인터넷이 없어요 · 연결되면 다시 찾아요' : '경로 서버에 연결하지 못했어요'}</div><button class="btn primary" data-act="replan">${ICON.refresh}다시 시도</button></div>`; return; }
   if (view === 'detail' && current()) { const it = current(); body.innerHTML = detail(it); if (live) updateLive(); annotateExits(it).then(ch => { if (ch && view === 'detail' && current() === it) render(); }); return; }
-  const L = listFor(S.mode);
+  const L = listFor(S.mode), pick = S.mode === 'mine' ? linePickBar() : '';
+  if (S.mode === 'mine' && plans.line?.loading && !L.length) { body.innerHTML = pick + `<div class="empty">${MASCOT(true)}<div class="say">${esc(pickedLine())}(으)로 가는 길을 모두 찾는 중…</div></div>`; return; }
   if (!L.length) {
-    const why = { mine: S.stars.length ? `내 노선(${S.stars.join(', ')})이 들어간 경로가 지금은 없어요` : '내 노선이 없어요. 경로의 노선을 눌러 추가하세요', rail: '지하철·기차로만 가는 경로가 없어요', bus: '버스로만 가는 경로가 없어요' }[S.mode] || '지금 갈 수 있는 경로가 없어요';
-    body.innerHTML = `<div class="empty">${MASCOT(false)}<div class="say">${esc(why)}</div><div class="btn-row"><button class="btn" data-mode="fast">최단 경로 보기</button>${S.mode === 'mine' ? '<button class="btn" data-act="settings">내 노선 편집</button>' : ''}</div></div>`;
+    const why = { mine: S.stars.length ? `${pickedLine()}${plans.line?.none ? '은(는) 출발지·도착지 근처를 지나지 않아요' : '(으)로 갈 수 있는 길을 찾지 못했어요'}` : '타고 싶은 노선을 넣어 주세요. 경로의 노선을 누르거나 설정에서 추가해요', rail: '지하철·기차로만 가는 경로가 없어요', bus: '버스로만 가는 경로가 없어요' }[S.mode] || '지금 갈 수 있는 경로가 없어요';
+    body.innerHTML = pick + `<div class="empty">${MASCOT(false)}<div class="say">${esc(why)}</div><div class="btn-row"><button class="btn" data-mode="fast">최단 경로 보기</button>${S.mode === 'mine' ? '<button class="btn" data-act="settings">내 노선 편집</button>' : ''}</div></div>`;
     return;
   }
   const fastest = Math.min(...L.map(i => i.e));
@@ -810,7 +901,7 @@ function render() {
   const bar = !W ? '' : late ? `<div class="whenbar">${ICON.clock}<div><b>${esc(dayHm(W.t))}까지 도착</b><span>늦어도 <b>${hm(late.s)}</b>에 출발하세요${late.s > Date.now() ? ` · ${dur(late.s - Date.now())} 뒤` : ''} · ${hm(late.e)} 도착</span></div><button class="btn small" data-act="when">바꾸기</button></div>`
     : `<div class="whenbar">${ICON.clock}<div><b>${esc(dayHm(W.t))} 출발</b><span><b>${hm(fastest)}</b>쯤 도착해요 · ${dur(fastest - W.t)} 걸려요</span></div><button class="btn small" data-act="when">바꾸기</button></div>`;
   const offBar = !navigator.onLine || plans.stale ? `<div class="whenbar off">${ICON.wifi}<div><b>${navigator.onLine ? '경로 서버에 닿지 않아요' : '오프라인이에요'}</b><span>${mins(Date.now() - plans.at)}분 전에 찾은 경로예요. 시간은 시간표 기준이에요</span></div></div>` : '';
-  body.innerHTML = offBar + bar + L.map(it => card(it, tagOf(it))).join('') +
+  body.innerHTML = pick + offBar + bar + (S.mode === 'mine' && plans.line?.loading ? `<div class="note" style="text-align:center;padding:4px 0 8px">${esc(pickedLine())}(으)로 가는 다른 길을 더 찾는 중…</div>` : '') + L.map(it => card(it, tagOf(it))).join('') +
     `<div class="note" style="display:flex;align-items:center;gap:8px;justify-content:center;padding:6px 0">${mins(Date.now() - plans.at)}분 전 검색 <button class="btn small" data-act="replan">${ICON.refresh}새로고침</button></div>` + TOOLS();
 }
 
@@ -1457,12 +1548,13 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,[data-close]'); if (!t) return;
   const d = t.dataset;
   if (t.hasAttribute('data-close')) { t.closest('.panel').hidden = true; return; }
-  if (d.mode) { S.mode = d.mode; save(); if (d.mode === 'bus' && plans?.list && !plans.busMore) { plan(); return; } const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list'; render(); drawRoute(); if (current()) fitRoute(); return; }
+  if (d.mode) { S.mode = d.mode; save(); if (d.mode === 'bus' && plans?.list && !plans.busMore) { plan(); return; } if (d.mode === 'mine') loadLine(); const L0 = listFor(S.mode); selKey = L0[0]?.key ?? null; view = 'list'; render(); drawRoute(); if (current()) fitRoute(); return; }
   if (d.key) { if (selKey === d.key) { view = 'detail'; render(); } else { selKey = d.key; render(); drawRoute(); fitRoute(); } return; }
   if ('sumopen' in d) { const b = $('#sumHere'), open = t.getAttribute('aria-expanded') !== 'true', p = Object.values(S.loves).find(v => nkey(v.p) === b?.dataset.k)?.p; if (p) b.innerHTML = sumHtml(p, open); return; }
   if (d.pick) { pick(d.pick === 'here' ? 'here' : JSON.parse(d.pick)); return; }
   if (d.fav) { const p = JSON.parse(d.fav); S.favs = isFav(p) ? S.favs.filter(f => !(Math.abs(f.lat - p.lat) < 1e-4 && Math.abs(f.lon - p.lon) < 1e-4)) : [...S.favs, p]; save(); t.classList.toggle('on', isFav(p)); toast(isFav(p) ? '즐겨찾기에 추가했어요' : '즐겨찾기에서 뺐어요'); return; }
   if (d.quick) { const p = d.quick === 'home' ? S.home : d.quick === 'work' ? S.work : S.favs[+d.quick.slice(3)]; if (p) setTo({ ...p }); return; }
+  if (d.pickline) { S.pickLine = d.pickline; save(); loadLine(); const L0 = listFor('mine'); selKey = L0[0]?.key ?? null; view = 'list'; render(); drawRoute(); if (current()) fitRoute(); return; }
   if (d.star) { const n = d.star; S.stars = S.stars.some(s => norm(s) === norm(n)) ? S.stars.filter(s => norm(s) !== norm(n)) : [...S.stars, n]; save(); render(); return; }
   if (d.unstar) { S.stars = S.stars.filter(s => s !== d.unstar); save(); renderSettings(); render(); return; }
   if (d.unfav) { S.favs.splice(+d.unfav, 1); save(); renderSettings(); return; }
